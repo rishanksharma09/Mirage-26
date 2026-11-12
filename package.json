@@ -1,0 +1,21 @@
+{
+  "name": "mirage-heist",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MIRAGE: THE HEIST - Campus-wide competitive AR treasure hunt",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@mirage/shared",
+    "dev:server": "npm run dev --workspace=@mirage/server",
+    "dev:client": "npm run dev --workspace=@mirage/client",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}
+
