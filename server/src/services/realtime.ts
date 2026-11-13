@@ -5,6 +5,7 @@ import {
   GAME_CONSTANTS,
   type ClientToServerEvents,
   type NearbyResult,
+  type SecurityNearbyResult,
   type ServerToClientEvents,
   type TeamState,
 } from '@mirage/shared';
@@ -13,11 +14,13 @@ import { teamService } from './teamService.js';
 import { findNearby } from './nearby.js';
 import { startLeaderboardBroadcaster, getLeaderboardFor } from './leaderboard.js';
 import { createRedisConnection } from '../db/redis.js';
+import { answerSecurityScan, findNearbySecurityScan, getActiveSecurityScan, toPublicSecurityScan } from './securityScan.js';
 
 interface SocketData {
   session: SessionClaims;
   lastNearbyAt: number;
   lastNearby: NearbyResult | null;
+  lastSecurityScanId: string | null;
 }
 
 type GameServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
@@ -55,6 +58,7 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
     socket.data.session = session;
     socket.data.lastNearbyAt = 0;
     socket.data.lastNearby = null;
+    socket.data.lastSecurityScanId = null;
     next();
   });
 
@@ -79,9 +83,25 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
         const result = await findNearby(teamId, lat, lon);
         socket.data.lastNearby = result;
         ack(result);
+
+        const securityResult: SecurityNearbyResult = await findNearbySecurityScan(lat, lon);
+        socket.emit('security:nearby', securityResult);
       } catch {
         ack(socket.data.lastNearby ?? EMPTY_NEARBY);
       }
+    });
+
+    socket.on('security:answer', async (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const result = await answerSecurityScan(
+        teamId,
+        String(payload?.scanId || ''),
+        Number(payload?.latitude),
+        Number(payload?.longitude),
+        String(payload?.answer || '')
+      );
+      ack(result);
+      if (result.state) emitTeamState(result.state);
     });
 
     // Send fresh state on (re)connect so a phone that slept catches up.
@@ -91,6 +111,8 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
       const { snapshot, self } = await getLeaderboardFor(teamId);
       socket.emit('leaderboard:update', snapshot);
       socket.emit('leaderboard:rank', self);
+      const activeScan = await getActiveSecurityScan();
+      if (activeScan) socket.emit('security:started', toPublicSecurityScan(activeScan));
     } catch (err) {
       console.error('[Realtime] Initial sync failed:', (err as Error).message);
     }
@@ -103,6 +125,11 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
 /** Pushes a team's new state to all its connected members. */
 export function emitTeamState(state: TeamState): void {
   io?.to(teamRoom(state.team.id)).emit('team:state', state);
+}
+
+/** Broadcasts the public scan payload; the answer remains Redis-only. */
+export function broadcastSecurityScanStarted(scan: Parameters<ServerToClientEvents['security:started']>[0]): void {
+  io?.emit('security:started', scan);
 }
 
 /** Connected sockets on this process (for health/load monitoring). */

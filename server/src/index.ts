@@ -7,6 +7,7 @@ import { authRouter } from './routes/auth.js';
 import { teamRouter } from './routes/teams.js';
 import { objectRouter } from './routes/objects.js';
 import { leaderboardRouter } from './routes/leaderboard.js';
+import { adminRouter } from './routes/admin.js';
 import { initRealtime, connectionCount } from './services/realtime.js';
 import './services/collectedCache.js'; // warms the Redis cache whenever Redis connects
 
@@ -26,6 +27,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/teams', teamRouter);
 app.use('/api/objects', objectRouter);
 app.use('/api/leaderboard', leaderboardRouter);
+app.use('/api/admin', adminRouter);
 
 // Health check endpoint showing server and database status
 app.get('/api/health', async (_req: Request, res: Response) => {

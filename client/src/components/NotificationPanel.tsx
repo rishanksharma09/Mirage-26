@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   Radio,
   Trash2,
-  Play,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { formatTime } from './ui/shared';
@@ -22,13 +21,16 @@ export function NotificationPanel() {
     dismissNotification,
     clearAllNotifications,
     securityScan,
-    completeSecurityScan,
-    triggerSecurityScanAlert,
+    securityNearby,
+    submitSecurityAnswer,
     team,
   } = useGame();
 
   // Security scan countdown
   const [scanTimeLeft, setScanTimeLeft] = useState<number>(0);
+  const [securityAnswer, setSecurityAnswer] = useState('');
+  const [securitySubmitting, setSecuritySubmitting] = useState(false);
+  const [securityError, setSecurityError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!securityScan.active) return;
@@ -46,6 +48,18 @@ export function NotificationPanel() {
   if (!isNotificationPanelOpen) return null;
 
   const isScanCleared = team?.securityScanCleared || false;
+  const isAtSecurityLocation = !!securityNearby.scan;
+
+  const handleSecurityAnswer = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!securityAnswer.trim() || securitySubmitting) return;
+    setSecuritySubmitting(true);
+    setSecurityError(null);
+    const result = await submitSecurityAnswer(securityAnswer.trim());
+    setSecuritySubmitting(false);
+    if (result.success) setSecurityAnswer('');
+    else setSecurityError(result.message);
+  };
 
   return (
     <AnimatePresence>
@@ -121,24 +135,40 @@ export function NotificationPanel() {
                     📍 <strong>Directions:</strong> Proceed to the ground floor atrium at the Center of Science. Locate the security marshal checkpoint to register your presence.
                   </p>
 
+                  {isAtSecurityLocation && !isScanCleared && (
+                    <form onSubmit={handleSecurityAnswer} className="space-y-2 border-t border-red-500/30 pt-3">
+                      <p className="text-xs font-bold text-white">{securityNearby.scan?.question}</p>
+                      <input
+                        value={securityAnswer}
+                        onChange={(event) => setSecurityAnswer(event.target.value)}
+                        placeholder="Enter security answer"
+                        className="w-full rounded-xl bg-mirage-bg border border-red-500/30 px-3 py-2 text-xs text-white outline-none focus:border-red-400"
+                        autoComplete="off"
+                      />
+                      <button
+                        type="submit"
+                        disabled={securitySubmitting}
+                        className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white transition"
+                      >
+                        {securitySubmitting ? 'VERIFYING…' : 'SUBMIT SECURITY ANSWER'}
+                      </button>
+                      {securityError && <p className="text-[10px] text-red-300">{securityError}</p>}
+                    </form>
+                  )}
+
                   <div className="flex items-center justify-between text-[10px] pt-1 border-t border-red-500/30 text-red-300">
-                    <span>Failure Penalty: <strong>-100 PTS</strong></span>
+                    <span>Failure Penalty: <strong>-{securityScan.penaltyPoints} PTS</strong></span>
                     <span>Status: <strong>{isScanCleared ? 'CLEARED' : 'PENDING'}</strong></span>
                   </div>
 
-                  {!isScanCleared ? (
-                    <button
-                      onClick={completeSecurityScan}
-                      className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white shadow-glow transition active:scale-[0.98]"
-                    >
-                      VERIFY CHECK-IN AT COS
-                    </button>
-                  ) : (
+                  {isScanCleared ? (
                     <div className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-bold text-center flex items-center justify-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" />
                       CHECK-IN VERIFIED • PENALTY AVERTED
                     </div>
-                  )}
+                  ) : !isAtSecurityLocation ? (
+                    <div className="text-[10px] text-red-200">Move into the security geofence to receive the question.</div>
+                  ) : null}
                 </div>
               ) : (
                 <div className="p-3.5 rounded-2xl bg-mirage-surfaceAlt/60 border border-mirage-border text-center space-y-2">
@@ -151,15 +181,6 @@ export function NotificationPanel() {
                 </div>
               )}
 
-              {/* Dev/Demo Mid-Game Trigger Button */}
-              <button
-                type="button"
-                onClick={() => triggerSecurityScanAlert('Center of Science (COS)', 5)}
-                className="w-full py-2 px-3 rounded-xl bg-mirage-surfaceAlt hover:bg-mirage-surfaceHover border border-mirage-borderLight text-xs font-semibold text-amber-300 flex items-center justify-center space-x-2 transition"
-              >
-                <Play className="w-3.5 h-3.5 text-amber-400" />
-                <span>Assign Surprise Scan (Mid-Game Simulation)</span>
-              </button>
             </div>
 
             {/* 2. BROADCAST LOG */}

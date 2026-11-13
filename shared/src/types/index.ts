@@ -121,8 +121,21 @@ export interface SecurityScanEvent {
   startedAt: number;
   deadline: number;
   reportingWindowMinutes: number; // e.g. 5-7 minutes
-  penaltyPoints: number; // 100 points
+  penaltyPoints: number;
+  question: string;
   clearedTeamIds: string[];
+}
+
+/** The security scan result returned when a team is inside its geofence. */
+export interface SecurityNearbyResult {
+  scan: SecurityScanEvent | null;
+  distanceMeters: number | null;
+}
+
+export interface SecurityAnswerResult {
+  success: boolean;
+  message: string;
+  state?: TeamState;
 }
 
 export interface CollectionResult {
@@ -145,6 +158,8 @@ export interface LeaderboardEntry {
   teamId: string;
   teamName: string;
   score: number;
+  /** Unix timestamp when the team's current score was reached. */
+  scoreReachedAt: number | null;
   objectsCollectedCount: number;
   rareObjectsCount: number;
   securityScanCleared: boolean;
@@ -171,9 +186,18 @@ export interface ServerToClientEvents {
   'leaderboard:rank': (entry: LeaderboardEntry | null) => void;
   /** Sent to every connected member of a team when its state changes (e.g. a teammate collected an object). */
   'team:state': (state: TeamState) => void;
+  /** Broadcast when an admin starts a security scan. The answer is never included. */
+  'security:started': (scan: SecurityScanEvent) => void;
+  /** Sent to a team when its GPS position is inside the active security geofence. */
+  'security:nearby': (result: SecurityNearbyResult) => void;
 }
 
 export interface ClientToServerEvents {
   /** Ask which uncollected object (if any) the player is standing at. Answered via the ack callback. */
   'nearby:check': (payload: { latitude: number; longitude: number }, ack: (result: NearbyResult) => void) => void;
+  /** Submit the active security scan answer after the team reaches the scan location. */
+  'security:answer': (
+    payload: { scanId: string; latitude: number; longitude: number; answer: string },
+    ack: (result: SecurityAnswerResult) => void
+  ) => void;
 }

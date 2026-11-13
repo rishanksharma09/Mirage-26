@@ -11,6 +11,7 @@ export const MOCK_SECURITY_SCAN: SecurityScanEvent = {
   startedAt: Date.now(),
   deadline: Date.now() + 5 * 60 * 1000,
   reportingWindowMinutes: 5,
-  penaltyPoints: 100,
+  penaltyPoints: 30,
+  question: '',
   clearedTeamIds: [],
 };

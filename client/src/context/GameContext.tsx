@@ -9,6 +9,7 @@ import {
   TeamMember,
   LeaderboardEntry,
   SecurityScanEvent,
+  SecurityNearbyResult,
 } from '@mirage/shared';
 import {
   loginWithGoogle,
@@ -88,6 +89,8 @@ interface GameContextType {
   myRank: number | null;
   totalTeams: number;
   securityScan: SecurityScanEvent;
+  securityNearby: SecurityNearbyResult;
+  submitSecurityAnswer: (answer: string) => Promise<{ success: boolean; message: string }>;
   notifications: GameNotification[];
 
   // Clue state
@@ -186,6 +189,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Security scan (local demo)
   const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(MOCK_SECURITY_SCAN);
+  const [securityNearby, setSecurityNearby] = useState<SecurityNearbyResult>({ scan: null, distanceMeters: null });
 
   // Notifications
   const [notifications, setNotifications] = useState<GameNotification[]>([
@@ -323,6 +327,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTotalTeams(snapshot.totalTeams);
     });
     socket.on('leaderboard:rank', setMyEntry);
+    socket.on('security:started', (scan) => {
+      setSecurityScan(scan);
+      setSecurityNearby({ scan: null, distanceMeters: null });
+      addNotification({
+        type: 'security',
+        title: 'SECURITY SCAN INITIATED',
+        message: `Report to ${scan.designatedLocationName} within ${scan.reportingWindowMinutes} minutes and answer the security question.`,
+      });
+    });
+    socket.on('security:nearby', (result) => {
+      setSecurityNearby(result);
+      if (result.scan) setSecurityScan(result.scan);
+      else setSecurityScan((previous) => (previous.active ? { ...previous, active: false } : previous));
+    });
     socket.on('connect_error', (err) => {
       if (err.message === 'unauthorized') logout();
     });
@@ -561,7 +579,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startedAt: Date.now(),
       deadline: Date.now() + windowMinutes * 60 * 1000,
       reportingWindowMinutes: windowMinutes,
-      penaltyPoints: 100,
+      penaltyPoints: 30,
+      question: '',
       clearedTeamIds: [],
     });
     setLocalScanCleared(false);
@@ -571,6 +590,31 @@ export function GameProvider({ children }: { children: ReactNode }) {
       message: `Mid-game muster initiated! Report to ${loc} within ${windowMinutes} minutes or face -100 PTS.`,
     });
   }, [setLocalScanCleared, addNotification]);
+
+  const submitSecurityAnswer = useCallback(async (answer: string) => {
+    const socket = socketRef.current;
+    const scan = securityNearby.scan || (securityScan.active ? securityScan : null);
+    const { latitude, longitude } = geoRef.current;
+    if (!socket?.connected || !scan || latitude === null || longitude === null) {
+      return { success: false, message: 'Reach the active security location first.' };
+    }
+    return new Promise<{ success: boolean; message: string }>((resolve) => {
+      socket.timeout(8000).emit(
+        'security:answer',
+        { scanId: scan.id, latitude, longitude, answer },
+        (err, result) => {
+          if (err) resolve({ success: false, message: 'Security answer timed out. Try again.' });
+          else {
+            if (result.success) {
+              setSecurityNearby({ scan: null, distanceMeters: null });
+              addNotification({ type: 'success', title: 'SECURITY SCAN CLEARED', message: result.message, duration: 5000 });
+            }
+            resolve(result);
+          }
+        }
+      );
+    });
+  }, [securityNearby.scan, securityScan, addNotification]);
 
   // ── Panel & AR Controls ─────────────────────────────────────────────
   const openAR = useCallback((target: HeistTarget) => setArTarget(target), []);
@@ -598,6 +642,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         myRank: myEntry?.rank ?? null,
         totalTeams,
         securityScan,
+        securityNearby,
+        submitSecurityAnswer,
         notifications,
         clues,
         activeClues,

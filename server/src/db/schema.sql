@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS teams (
   name VARCHAR(128) NOT NULL,
   code VARCHAR(32) UNIQUE NOT NULL,
   score INT NOT NULL DEFAULT 0,
+  -- When the team's current score was reached; used to break leaderboard ties.
+  score_reached_at TIMESTAMP WITH TIME ZONE,
   security_scan_cleared BOOLEAN NOT NULL DEFAULT FALSE,
   last_active_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -22,6 +24,18 @@ CREATE TABLE IF NOT EXISTS collections (
   collected_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT unique_team_target UNIQUE(team_id, target_id)
 );
+
+-- Keep existing databases compatible with the score tie-breaker above.
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS score_reached_at TIMESTAMP WITH TIME ZONE;
+
+-- Existing games have no score-history column. The latest collection is the
+-- closest available representation of their last positive score update.
+UPDATE teams t
+SET score_reached_at = COALESCE(
+  (SELECT MAX(c.collected_at) FROM collections c WHERE c.team_id = t.id),
+  t.score_reached_at
+)
+WHERE t.score_reached_at IS NULL;
 
 -- Team Clues (a team can hold up to 3 active clues; a clue becomes 'collected'
 -- when its target object is collected, whether the team followed it or not)

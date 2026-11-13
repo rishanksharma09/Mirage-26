@@ -20,6 +20,7 @@ import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
 import { setCollected } from './collectedCache.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
+import { getGlobalScoreMultiplier } from './globalPowerUp.js';
 
 /** Target without its answer: sent only once a player is at the object or has collected it. */
 export function toPublicTarget(target: HeistTarget): HeistTarget {
@@ -155,6 +156,33 @@ async function loadWithStartingClue(client: PoolClient, teamRow: any): Promise<T
 }
 
 class TeamService {
+  /** Resets the per-event scan flag when an admin starts a new scan. */
+  public async resetSecurityScanStatus(): Promise<void> {
+    await query(`UPDATE teams SET security_scan_cleared = FALSE`, []);
+  }
+
+  /** Marks a team cleared after the server validates the security answer. */
+  public async clearSecurityScan(teamId: string): Promise<TeamState | null> {
+    const res = await query(
+      `UPDATE teams SET security_scan_cleared = TRUE, last_active_at = NOW()
+       WHERE id = $1 RETURNING *`,
+      [teamId]
+    );
+    return res.rows[0] ? loadState(pool, res.rows[0]) : null;
+  }
+
+  /** Applies the temporary test penalty to teams that did not clear the scan. */
+  public async applySecurityScanPenalty(clearedTeamIds: string[], penaltyPoints: number): Promise<TeamState[]> {
+    const res = await query(
+      `UPDATE teams
+       SET score = score - $1
+       WHERE NOT (id = ANY($2::text[]))
+       RETURNING *`,
+      [penaltyPoints, clearedTeamIds]
+    );
+    return Promise.all(res.rows.map((row: any) => loadState(pool, row)));
+  }
+
   /**
    * Enters the game as a team imported from the registration portal.
    * Creates the game team on its first member's login; later members join it.
@@ -201,12 +229,12 @@ class TeamService {
   public async getLeaderboard(): Promise<LeaderboardEntry[]> {
     const rareIds = new Set(targetService.getAllTargets().filter((t) => t.rarity === 'rare').map((t) => t.id));
     const res = await query(
-      `SELECT t.id, t.name, t.score, t.security_scan_cleared,
+      `SELECT t.id, t.name, t.score, t.score_reached_at, t.security_scan_cleared,
               COALESCE(array_agg(c.target_id) FILTER (WHERE c.target_id IS NOT NULL), '{}') AS ids
        FROM teams t
        LEFT JOIN collections c ON c.team_id = t.id
        GROUP BY t.id
-       ORDER BY t.score DESC, t.name`
+       ORDER BY t.score DESC, t.score_reached_at ASC NULLS LAST, t.name`
     );
 
     return res.rows.map((r: any, i: number) => ({
@@ -214,6 +242,7 @@ class TeamService {
       teamId: r.id,
       teamName: r.name,
       score: r.score,
+      scoreReachedAt: r.score_reached_at ? new Date(r.score_reached_at).getTime() : null,
       objectsCollectedCount: r.ids.length,
       rareObjectsCount: (r.ids as string[]).filter((id) => rareIds.has(id)).length,
       securityScanCleared: r.security_scan_cleared,
@@ -282,7 +311,7 @@ class TeamService {
       };
     }
 
-    const points = target.points;
+    const points = target.points * (await getGlobalScoreMultiplier());
     const allTargets = targetService.getAllTargets();
 
     // 4. Persist: one transaction, team row locked so teammates' collections can't interleave
@@ -310,7 +339,10 @@ class TeamService {
       if (outcome.newClue) await insertClue(client, teamId, outcome.newClue);
 
       const updateRes = await client.query(
-        `UPDATE teams SET score = score + $1, last_active_at = NOW() WHERE id = $2 RETURNING *`,
+        `UPDATE teams
+         SET score = score + $1, score_reached_at = NOW(), last_active_at = NOW()
+         WHERE id = $2
+         RETURNING *`,
         [points, teamId]
       );
       return { ok: true as const, outcome, state: await loadState(client, updateRes.rows[0]) };
