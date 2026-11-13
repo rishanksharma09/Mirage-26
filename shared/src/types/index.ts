@@ -57,6 +57,22 @@ export interface ActivePowerUp {
   expiresAt: number;   // Unix timestamp (ms)
 }
 
+// --- Clue Chain ---
+export type ClueStatus = 'active' | 'collected';
+
+/**
+ * A lead a team holds towards one object. Every collected object (hinted or
+ * found by chance) can issue a new clue; a clue flips to 'collected' when the
+ * object it points to is collected.
+ */
+export interface TeamClue {
+  targetId: string;               // object this clue points to
+  sourceTargetId: string | null;  // object whose collection unlocked it (null = starting clue)
+  status: ClueStatus;
+  issuedAt: number;               // Unix ms
+  collectedAt?: number;           // Unix ms
+}
+
 // --- Team State & Telemetry ---
 export interface TeamTelemetry {
   teamId: string;
@@ -72,7 +88,7 @@ export interface Team {
   code: string; // Team access PIN / login code
   score: number;
   collectedTargetIds: string[];
-  currentTargetId: string | null;
+  clues: TeamClue[];
   activePowerUp: ActivePowerUp | null;
   securityScanCleared: boolean;
   hintsUsed: number;
@@ -139,7 +155,6 @@ export interface TeamLoginResponse {
   success: boolean;
   token?: string;
   team?: Team;
-  currentTarget?: HeistTarget | null;
   error?: string;
 }
 
@@ -156,7 +171,14 @@ export interface CollectionResult {
   message: string;
   pointsAwarded?: number;
   collectedTarget?: HeistTarget;
-  nextTarget?: HeistTarget;
+  /** True when the collected object was the target of one of the team's active clues. */
+  clueCompleted?: boolean;
+  /** Target of the newly issued clue, if one was issued. */
+  newClueTarget?: HeistTarget;
+  /** True when no new clue was issued because the team already holds MAX_ACTIVE_CLUES. */
+  clueSlotsFull?: boolean;
+  /** The team's full clue list after this collection. */
+  clues?: TeamClue[];
   newScore?: number;
   distanceMeters?: number;
   requiredRadiusMeters?: number;

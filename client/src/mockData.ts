@@ -1,8 +1,27 @@
-import { HeistTarget, Team, LeaderboardEntry, SecurityScanEvent, ActivePowerUp } from '@mirage/shared';
+import { HeistTarget, Team, TeamClue, LeaderboardEntry, SecurityScanEvent, ActivePowerUp } from '@mirage/shared';
 import rawTargets from './data/targets.json';
 
 // ── All 49 campus targets ────────────────────────────────────────────
 export const MOCK_TARGETS: HeistTarget[] = rawTargets as HeistTarget[];
+
+// Builds a mock clue list: one collected clue per collected target, plus active clues.
+function mockClues(collected: string[], active: string[]): TeamClue[] {
+  const now = Date.now();
+  const done: TeamClue[] = collected.map((id, i) => ({
+    targetId: id,
+    sourceTargetId: i === 0 ? null : collected[i - 1],
+    status: 'collected',
+    issuedAt: now - (collected.length - i + 1) * 600_000,
+    collectedAt: now - (collected.length - i) * 600_000,
+  }));
+  const open: TeamClue[] = active.map((id) => ({
+    targetId: id,
+    sourceTargetId: collected[collected.length - 1] ?? null,
+    status: 'active',
+    issuedAt: now - 300_000,
+  }));
+  return [...done, ...open];
+}
 
 // ── Team definitions ─────────────────────────────────────────────────
 export const MOCK_TEAMS: Record<string, Team> = {
@@ -12,7 +31,7 @@ export const MOCK_TEAMS: Record<string, Team> = {
     code: 'ALPHA1',
     score: 0,
     collectedTargetIds: [],
-    currentTargetId: 'target_01',
+    clues: mockClues([], ['target_01']),
     activePowerUp: null,
     securityScanCleared: false,
     hintsUsed: 0,
@@ -25,7 +44,7 @@ export const MOCK_TEAMS: Record<string, Team> = {
     code: 'BRAVO2',
     score: 350,
     collectedTargetIds: ['target_01', 'target_02'],
-    currentTargetId: 'target_03',
+    clues: mockClues(['target_01', 'target_02'], ['target_03']),
     activePowerUp: {
       type: 'DOUBLE_LOOT',
       name: 'Double Loot',
@@ -44,7 +63,7 @@ export const MOCK_TEAMS: Record<string, Team> = {
     code: 'CHARLIE3',
     score: 275,
     collectedTargetIds: ['target_04'],
-    currentTargetId: 'target_05',
+    clues: mockClues(['target_04'], ['target_05']),
     activePowerUp: null,
     securityScanCleared: false,
     hintsUsed: 0,
@@ -57,7 +76,7 @@ export const MOCK_TEAMS: Record<string, Team> = {
     code: 'DELTA4',
     score: 175,
     collectedTargetIds: ['target_06'],
-    currentTargetId: 'target_07',
+    clues: mockClues(['target_06'], ['target_07']),
     activePowerUp: null,
     securityScanCleared: false,
     hintsUsed: 0,
@@ -110,10 +129,6 @@ export function getTargetById(id: string): HeistTarget | null {
   return MOCK_TARGETS.find((t) => t.id === id) || null;
 }
 
-export function getNextUncollectedTarget(collectedIds: string[]): HeistTarget | null {
-  return MOCK_TARGETS.find((t) => !collectedIds.includes(t.id)) || null;
-}
-
 export function verifyAnswer(target: HeistTarget, userAnswer: string): boolean {
   const clean = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const cleanUser = clean(userAnswer);
@@ -162,7 +177,7 @@ export function getMockTeamByPin(pin: string): Team | null {
     code: norm,
     score: 0,
     collectedTargetIds: [],
-    currentTargetId: MOCK_TARGETS[0]?.id || null,
+    clues: [], // starting clue is issued at login
     activePowerUp: null,
     securityScanCleared: false,
     hintsUsed: 0,

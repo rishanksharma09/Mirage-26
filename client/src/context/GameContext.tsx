@@ -2,15 +2,25 @@ import React, { createContext, useContext, useState, useCallback, useEffect, Rea
 import {
   HeistTarget,
   Team,
+  TeamClue,
   LeaderboardEntry,
   SecurityScanEvent,
   ActivePowerUp,
+  applyCollectionToClues,
+  ensureStartingClue,
 } from '@mirage/shared';
+import { calculateDistanceMeters } from '../utils/useGeolocation';
+import {
+  loginWithGoogle,
+  devLogin,
+  setSessionToken,
+  LoginResult,
+  Player,
+} from '../services/api';
 import {
   MOCK_TARGETS,
   MOCK_SECURITY_SCAN,
   getTargetById,
-  getNextUncollectedTarget,
   verifyAnswer,
   generateLeaderboard,
   getMockTeamByPin,
@@ -29,52 +39,68 @@ export interface CollectionRecord {
   clueText: string;
 }
 
-// ── Clue history item ────────────────────────────────────────────────
-export interface ClueRecord {
-  clueNumber: number;
-  targetId: string;
-  text: string;
-  location: string;
-  completed: boolean;
-  points: number;
-  modelName: string;
-  rarity: 'common' | 'uncommon' | 'rare';
+// ── Clue with its resolved target ────────────────────────────────────
+export interface ClueView {
+  clue: TeamClue;
+  target: HeistTarget;
+  /** 1-based order in which the team received this clue. */
+  number: number;
+  /** Object whose collection unlocked this clue (null for the starting clue). */
+  source: HeistTarget | null;
+}
+
+export interface CollectAttemptResult {
+  success: boolean;
+  message: string;
+  points?: number;
+  /** The object was the target of one of the team's active clues. */
+  clueCompleted?: boolean;
+  /** Target of the clue issued by this collection, if any. */
+  newClueTarget?: HeistTarget | null;
+  /** No new clue was issued because the team already holds the maximum. */
+  slotsFull?: boolean;
 }
 
 // ── Game Context type ────────────────────────────────────────────────
 interface GameContextType {
   // Auth
   team: Team | null;
+  player: Player | null;
+  /** Google sign-in: resolves to null on success, or a player-facing error message. */
+  signInWithGoogle: (credential: string) => Promise<string | null>;
+  /** Server PIN login for local testing (server needs ALLOW_DEV_LOGIN=true). */
+  signInDev: (pin: string, customName?: string) => Promise<string | null>;
+  /** Offline demo login against mock teams (no server). */
   login: (pin: string, customName?: string) => boolean;
   logout: () => void;
 
   // Game state
   gameStartedAt: number;
   gameDurationMs: number;
-  currentTarget: HeistTarget | null;
   allTargets: HeistTarget[];
   leaderboard: LeaderboardEntry[];
   securityScan: SecurityScanEvent;
   notifications: GameNotification[];
 
   // Clue state
-  currentClueNumber: number;
-  hintRevealed: boolean;
-  revealHint: () => void;
-  clueHistory: ClueRecord[];
+  clues: ClueView[];        // every clue, in the order received
+  activeClues: ClueView[];  // clues whose object is not collected yet
+  revealedHintIds: string[];
+  revealHint: (targetId: string) => void;
 
-  // Collection
+  // Collection (any uncollected object can be collected, clued or not)
   collectionHistory: CollectionRecord[];
-  collectCurrentTarget: (answer: string) => { success: boolean; message: string; points?: number };
+  findNearbyTarget: (latitude: number, longitude: number) => HeistTarget | null;
+  collectTarget: (targetId: string, answer: string) => CollectAttemptResult;
 
   // Security scan
   completeSecurityScan: () => void;
   toggleSecurityScanDemo: () => void;
   triggerSecurityScanAlert: (locationName?: string, windowMinutes?: number) => void;
 
-  // Geofence simulation
-  simulateNearby: boolean;
-  setSimulateNearby: (v: boolean) => void;
+  // Geofence simulation: id of the object to pretend the team is standing at
+  simulatedTargetId: string | null;
+  setSimulatedTargetId: (id: string | null) => void;
 
   // Notifications
   addNotification: (n: Omit<GameNotification, 'id' | 'timestamp'>) => void;
@@ -88,7 +114,8 @@ interface GameContextType {
 
   // AR
   arOpen: boolean;
-  openAR: () => void;
+  arTarget: HeistTarget | null;
+  openAR: (target: HeistTarget) => void;
   closeAR: () => void;
 }
 
@@ -113,35 +140,36 @@ export function useGame(): GameContextType {
 export function GameProvider({ children }: { children: ReactNode }) {
   // All teams for leaderboard
   const [allTeamsList, setAllTeamsList] = useState<Team[]>(() => {
-    const saved = localStorage.getItem('mirage_teams_v2');
+    const saved = localStorage.getItem('mirage_teams_v3');
     return saved ? JSON.parse(saved) : Object.values(MOCK_TEAMS);
   });
 
   // Active team
   const [team, setTeam] = useState<Team | null>(() => {
-    const saved = localStorage.getItem('mirage_active_team_v2');
+    const saved = localStorage.getItem('mirage_active_team_v3');
     return saved ? JSON.parse(saved) : null;
+  });
+
+  // Signed-in player (Google identity)
+  const [player, setPlayer] = useState<Player | null>(() => {
+    try {
+      const saved = localStorage.getItem('mirage_player_v1');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
   // Game timing: 150 minutes from "now" for demo
   const [gameStartedAt] = useState(() => Date.now() - 25 * 60 * 1000); // 25 min in
   const gameDurationMs = 150 * 60 * 1000;
 
-  // Current target
-  const [currentTarget, setCurrentTarget] = useState<HeistTarget | null>(() => {
-    if (!team) return null;
-    return (
-      getTargetById(team.currentTargetId || '') ||
-      getNextUncollectedTarget(team.collectedTargetIds || [])
-    );
-  });
-
-  // Clue state
-  const [hintRevealed, setHintRevealed] = useState(false);
+  // Hints revealed per clue (by target id)
+  const [revealedHintIds, setRevealedHintIds] = useState<string[]>([]);
 
   // Collection history
   const [collectionHistory, setCollectionHistory] = useState<CollectionRecord[]>(() => {
-    const saved = localStorage.getItem('mirage_collections_v2');
+    const saved = localStorage.getItem('mirage_collections_v3');
     return saved ? JSON.parse(saved) : [];
   });
 
@@ -167,80 +195,72 @@ export function GameProvider({ children }: { children: ReactNode }) {
   ]);
 
   // Geofence sim
-  const [simulateNearby, setSimulateNearby] = useState(false);
+  const [simulatedTargetId, setSimulatedTargetId] = useState<string | null>(null);
 
   // AR & Panel states
-  const [arOpen, setArOpen] = useState(false);
+  const [arTarget, setArTarget] = useState<HeistTarget | null>(null);
+  const arOpen = arTarget !== null;
   const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
 
   // Derived
   const leaderboard = generateLeaderboard(allTeamsList);
   const allTargets = MOCK_TARGETS;
 
-  // Current clue number
-  const currentClueNumber = team ? (team.collectedTargetIds?.length || 0) + 1 : 1;
-
-  // Clue history
-  const clueHistory: ClueRecord[] = (team?.collectedTargetIds || []).map((id, idx) => {
-    const t = getTargetById(id);
-    return {
-      clueNumber: idx + 1,
-      targetId: id,
-      text: t?.question || '',
-      location: t?.location || '',
-      completed: true,
-      points: t?.points || 0,
-      modelName: t?.model?.name || '',
-      rarity: (t?.rarity || 'common') as 'common' | 'uncommon' | 'rare',
-    };
+  // Clues resolved to their targets
+  const clues: ClueView[] = (team?.clues || []).flatMap((clue, idx) => {
+    const target = getTargetById(clue.targetId);
+    if (!target) return [];
+    return [{
+      clue,
+      target,
+      number: idx + 1,
+      source: clue.sourceTargetId ? getTargetById(clue.sourceTargetId) : null,
+    }];
   });
+  const activeClues = clues.filter((c) => c.clue.status === 'active');
 
   // Persist
   useEffect(() => {
-    localStorage.setItem('mirage_teams_v2', JSON.stringify(allTeamsList));
+    localStorage.setItem('mirage_teams_v3', JSON.stringify(allTeamsList));
   }, [allTeamsList]);
 
   useEffect(() => {
     if (team) {
-      localStorage.setItem('mirage_active_team_v2', JSON.stringify(team));
+      localStorage.setItem('mirage_active_team_v3', JSON.stringify(team));
     } else {
-      localStorage.removeItem('mirage_active_team_v2');
+      localStorage.removeItem('mirage_active_team_v3');
     }
   }, [team]);
 
   useEffect(() => {
-    localStorage.setItem('mirage_collections_v2', JSON.stringify(collectionHistory));
+    localStorage.setItem('mirage_collections_v3', JSON.stringify(collectionHistory));
   }, [collectionHistory]);
 
-  // ── Login ──────────────────────────────────────────────────────────
-  const login = useCallback((pin: string, customName?: string): boolean => {
-    const norm = pin.trim().toUpperCase();
-    if (!norm) return false;
+  // ── Enter the game as a team ───────────────────────────────────────
+  const enterTeam = useCallback((entered: Team) => {
+    let chosenTeam = entered;
 
-    const existing = allTeamsList.find((t) => t.code.toUpperCase() === norm);
-    let chosenTeam: Team;
-
-    if (existing) {
-      chosenTeam = { ...existing };
-      if (customName?.trim()) chosenTeam.name = customName.trim();
-    } else {
-      const gen = getMockTeamByPin(norm);
-      if (!gen) return false;
-      chosenTeam = gen;
-      if (customName?.trim()) chosenTeam.name = customName.trim();
-      setAllTeamsList((prev) => [...prev, chosenTeam]);
+    // First entry: hand out the starting clue (the server already does this for real logins)
+    const startingClues = ensureStartingClue(
+      chosenTeam.clues || [],
+      MOCK_TARGETS,
+      chosenTeam.collectedTargetIds || []
+    );
+    if (startingClues !== chosenTeam.clues) {
+      chosenTeam = { ...chosenTeam, clues: startingClues };
     }
 
-    const nextTgt =
-      getTargetById(chosenTeam.currentTargetId || '') ||
-      getNextUncollectedTarget(chosenTeam.collectedTargetIds || []);
-
-    setTeam(chosenTeam);
-    setCurrentTarget(nextTgt);
-    setHintRevealed(false);
+    const finalTeam = chosenTeam;
+    setAllTeamsList((prev) =>
+      prev.some((t) => t.id === finalTeam.id)
+        ? prev.map((t) => (t.id === finalTeam.id ? finalTeam : t))
+        : [...prev, finalTeam]
+    );
+    setTeam(finalTeam);
+    setRevealedHintIds([]);
 
     // Rebuild collection history from existing collected IDs
-    const existingCollections: CollectionRecord[] = (chosenTeam.collectedTargetIds || []).map((id) => {
+    const existingCollections: CollectionRecord[] = (finalTeam.collectedTargetIds || []).map((id) => {
       const t = getTargetById(id);
       return {
         targetId: id,
@@ -254,87 +274,178 @@ export function GameProvider({ children }: { children: ReactNode }) {
       };
     });
     setCollectionHistory(existingCollections);
+  }, []);
 
+  const enterFromServer = useCallback((result: LoginResult) => {
+    setPlayer(result.player);
+    try {
+      localStorage.setItem('mirage_player_v1', JSON.stringify(result.player));
+    } catch {
+      // storage unavailable
+    }
+    enterTeam({
+      ...result.team,
+      clues: result.team.clues || [],
+      collectedTargetIds: result.team.collectedTargetIds || [],
+    });
+  }, [enterTeam]);
+
+  // ── Google sign-in ─────────────────────────────────────────────────
+  const signInWithGoogle = useCallback(async (credential: string): Promise<string | null> => {
+    try {
+      enterFromServer(await loginWithGoogle(credential));
+      return null;
+    } catch (err) {
+      return (err as Error).message || 'Sign-in failed. Please try again.';
+    }
+  }, [enterFromServer]);
+
+  const signInDev = useCallback(async (pin: string, customName?: string): Promise<string | null> => {
+    try {
+      enterFromServer(await devLogin(pin.trim(), customName?.trim() || undefined));
+      return null;
+    } catch (err) {
+      return (err as Error).message || 'Login failed.';
+    }
+  }, [enterFromServer]);
+
+  // ── Offline demo login (mock teams, no server) ─────────────────────
+  const login = useCallback((pin: string, customName?: string): boolean => {
+    const norm = pin.trim().toUpperCase();
+    if (!norm) return false;
+
+    const existing = allTeamsList.find((t) => t.code.toUpperCase() === norm);
+    const chosenTeam: Team | null = existing ? { ...existing } : getMockTeamByPin(norm);
+    if (!chosenTeam) return false;
+    if (customName?.trim()) chosenTeam.name = customName.trim();
+
+    enterTeam(chosenTeam);
     return true;
-  }, [allTeamsList]);
+  }, [allTeamsList, enterTeam]);
 
   // ── Logout ─────────────────────────────────────────────────────────
   const logout = useCallback(() => {
+    setSessionToken(null);
+    setPlayer(null);
+    try {
+      localStorage.removeItem('mirage_player_v1');
+    } catch {
+      // storage unavailable
+    }
     setTeam(null);
-    setCurrentTarget(null);
-    setHintRevealed(false);
-    setSimulateNearby(false);
-    setArOpen(false);
+    setRevealedHintIds([]);
+    setSimulatedTargetId(null);
+    setArTarget(null);
     setIsNotificationPanelOpen(false);
     setCollectionHistory([]);
   }, []);
 
   // ── Reveal hint ────────────────────────────────────────────────────
-  const revealHint = useCallback(() => {
-    setHintRevealed(true);
+  const revealHint = useCallback((targetId: string) => {
+    setRevealedHintIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
   }, []);
 
+  // ── Nearby detection ───────────────────────────────────────────────
+  // Closest object the team has not collected whose geofence contains the
+  // player, clued or not, so objects found on the way can be collected too.
+  const findNearbyTarget = useCallback((latitude: number, longitude: number): HeistTarget | null => {
+    if (!team) return null;
+    let nearest: HeistTarget | null = null;
+    let nearestDistance = Infinity;
+    for (const t of MOCK_TARGETS) {
+      if (team.collectedTargetIds.includes(t.id)) continue;
+      const d = calculateDistanceMeters(latitude, longitude, t.latitude, t.longitude);
+      if (d <= t.radiusMeters && d < nearestDistance) {
+        nearest = t;
+        nearestDistance = d;
+      }
+    }
+    return nearest;
+  }, [team]);
+
   // ── Collect ────────────────────────────────────────────────────────
-  const collectCurrentTarget = useCallback((answer: string) => {
-    if (!team || !currentTarget) {
-      return { success: false, message: 'No active target.' };
+  const collectTarget = useCallback((targetId: string, answer: string): CollectAttemptResult => {
+    const target = getTargetById(targetId);
+    if (!team || !target) {
+      return { success: false, message: 'No object detected.' };
+    }
+    if (team.collectedTargetIds.includes(target.id)) {
+      return { success: false, message: 'Your team has already secured this object.' };
     }
 
-    const isCorrect = verifyAnswer(currentTarget, answer);
+    const isCorrect = verifyAnswer(target, answer);
     if (!isCorrect) {
-      return { success: false, message: 'Incorrect answer. Inspect the clue and try again.' };
+      return { success: false, message: 'Incorrect answer. Inspect the question and try again.' };
     }
 
     const multiplier = team.activePowerUp?.type === 'DOUBLE_LOOT' ? 2 : 1;
-    const pointsEarned = currentTarget.points * multiplier;
-    const newScore = team.score + pointsEarned;
-    const newCollected = [...(team.collectedTargetIds || []), currentTarget.id];
-    const nextTgt = getNextUncollectedTarget(newCollected);
+    const pointsEarned = target.points * multiplier;
+    const outcome = applyCollectionToClues(team.clues || [], team.collectedTargetIds, target.id, MOCK_TARGETS);
+    const newClueTarget = outcome.newClue ? getTargetById(outcome.newClue.targetId) : null;
 
     const updatedTeam: Team = {
       ...team,
-      score: newScore,
-      collectedTargetIds: newCollected,
-      currentTargetId: nextTgt?.id || null,
+      score: team.score + pointsEarned,
+      collectedTargetIds: [...team.collectedTargetIds, target.id],
+      clues: outcome.clues,
     };
 
-    // Add to collection history
     setCollectionHistory((prev) => [
       ...prev,
       {
-        targetId: currentTarget.id,
-        targetName: currentTarget.location,
-        modelName: currentTarget.model?.name || '',
-        modelPath: currentTarget.model?.path || '',
-        rarity: currentTarget.rarity,
+        targetId: target.id,
+        targetName: target.location,
+        modelName: target.model?.name || '',
+        modelPath: target.model?.path || '',
+        rarity: target.rarity,
         points: pointsEarned,
         collectedAt: Date.now(),
-        clueText: currentTarget.question,
+        clueText: target.question,
       },
     ]);
 
     setTeam(updatedTeam);
     setAllTeamsList((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
-    setCurrentTarget(nextTgt);
-    setHintRevealed(false);
-    setSimulateNearby(false);
+    setSimulatedTargetId(null);
 
-    const notif: GameNotification = {
-      id: `notif_${Date.now()}`,
+    const now = Date.now();
+    const newNotifs: GameNotification[] = [];
+    if (newClueTarget) {
+      newNotifs.push({
+        id: `notif_${now}_clue`,
+        type: 'info',
+        title: 'New Clue Unlocked',
+        message: `${target.model?.name} revealed a lead to another object. Check your Clues.`,
+        timestamp: now,
+      });
+    } else if (outcome.slotsFull) {
+      newNotifs.push({
+        id: `notif_${now}_full`,
+        type: 'warning',
+        title: 'Clue Slots Full',
+        message: 'You already hold 3 active clues. Solve one to unlock new leads.',
+        timestamp: now,
+      });
+    }
+    newNotifs.push({
+      id: `notif_${now}`,
       type: 'success',
-      title: 'Object Secured!',
-      message: `${currentTarget.model?.name} collected. +${pointsEarned} points!`,
-      timestamp: Date.now(),
+      title: outcome.clueCompleted ? 'Clue Solved!' : 'Bonus Find!',
+      message: `${target.model?.name} collected. +${pointsEarned} points!`,
+      timestamp: now,
       duration: 5000,
-    };
-    setNotifications((prev) => [notif, ...prev]);
+    });
+    setNotifications((prev) => [...newNotifs, ...prev]);
 
     return {
       success: true,
-      message: `Correct! ${currentTarget.model?.name} secured.`,
+      message: `Correct! ${target.model?.name} secured.`,
       points: pointsEarned,
+      clueCompleted: outcome.clueCompleted,
+      newClueTarget,
+      slotsFull: outcome.slotsFull,
     };
-  }, [team, currentTarget]);
+  }, [team]);
 
   // ── Security scan ──────────────────────────────────────────────────
   const completeSecurityScan = useCallback(() => {
@@ -421,8 +532,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // ── Panel & AR Controls ─────────────────────────────────────────────
-  const openAR = useCallback(() => setArOpen(true), []);
-  const closeAR = useCallback(() => setArOpen(false), []);
+  const openAR = useCallback((target: HeistTarget) => setArTarget(target), []);
+  const closeAR = useCallback(() => setArTarget(null), []);
   const openNotificationPanel = useCallback(() => setIsNotificationPanelOpen(true), []);
   const closeNotificationPanel = useCallback(() => setIsNotificationPanelOpen(false), []);
 
@@ -430,26 +541,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
     <GameContext.Provider
       value={{
         team,
+        player,
+        signInWithGoogle,
+        signInDev,
         login,
         logout,
         gameStartedAt,
         gameDurationMs,
-        currentTarget,
         allTargets,
         leaderboard,
         securityScan,
         notifications,
-        currentClueNumber,
-        hintRevealed,
+        clues,
+        activeClues,
+        revealedHintIds,
         revealHint,
-        clueHistory,
         collectionHistory,
-        collectCurrentTarget,
+        findNearbyTarget,
+        collectTarget,
         completeSecurityScan,
         toggleSecurityScanDemo,
         triggerSecurityScanAlert,
-        simulateNearby,
-        setSimulateNearby,
+        simulatedTargetId,
+        setSimulatedTargetId,
         addNotification,
         dismissNotification,
         clearAllNotifications,
@@ -457,6 +571,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         openNotificationPanel,
         closeNotificationPanel,
         arOpen,
+        arTarget,
         openAR,
         closeAR,
       }}

@@ -18,7 +18,7 @@ import { useGame } from '../context/GameContext';
 import { RarityBadge } from './ui/shared';
 
 export function ARDiscovery() {
-  const { currentTarget, arOpen, closeAR, collectCurrentTarget } = useGame();
+  const { arTarget: currentTarget, arOpen, closeAR, collectTarget } = useGame();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [modelLoaded, setModelLoaded] = useState(false);
@@ -29,6 +29,7 @@ export function ARDiscovery() {
   const [collectionSuccess, setCollectionSuccess] = useState<{
     points: number;
     message: string;
+    clueNote: string;
   } | null>(null);
 
   useEffect(() => {
@@ -182,13 +183,20 @@ export function ARDiscovery() {
     setLoadingAnswer(true);
     setAnswerError(null);
 
-    const result = collectCurrentTarget(userAnswer.trim());
+    const result = collectTarget(currentTarget.id, userAnswer.trim());
     setLoadingAnswer(false);
 
     if (result.success) {
+      const solved = result.clueCompleted ? 'Clue marked as collected. ' : 'Bonus find! Your existing clues stay active. ';
+      const next = result.newClueTarget
+        ? 'A new clue has been added to your field intel.'
+        : result.slotsFull
+        ? 'Clue slots full (3 active). Solve a clue to unlock new leads.'
+        : 'No further leads available right now.';
       setCollectionSuccess({
         points: result.points || currentTarget.points,
         message: result.message,
+        clueNote: solved + next,
       });
     } else {
       setAnswerError(result.message);
@@ -287,7 +295,7 @@ export function ARDiscovery() {
                   </div>
 
                   <p className="text-xs text-mirage-textSecondary leading-relaxed">
-                    {collectionSuccess.message} Next location clue has been unlocked in your field intel.
+                    {collectionSuccess.message} {collectionSuccess.clueNote}
                   </p>
 
                   <button

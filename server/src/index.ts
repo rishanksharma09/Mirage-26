@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { initPostgres, checkDatabaseConnections } from './db/index.js';
+import { authRouter } from './routes/auth.js';
 import { teamRouter } from './routes/teams.js';
 import { objectRouter } from './routes/objects.js';
 
@@ -18,6 +19,7 @@ app.use(cors({ origin: CLIENT_ORIGIN, credentials: true }));
 app.use(express.json());
 
 // Routes
+app.use('/api/auth', authRouter);
 app.use('/api/teams', teamRouter);
 app.use('/api/objects', objectRouter);
 

@@ -12,19 +12,21 @@ import {
   Bell,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { useGeolocation, calculateDistanceMeters } from '../utils/useGeolocation';
+import { useGeolocation } from '../utils/useGeolocation';
 import { RarityBadge, StatCard, formatTime, PageTransition } from '../components/ui/shared';
 
 export function HomePage() {
   const {
     team,
-    currentTarget,
+    allTargets,
+    activeClues,
+    findNearbyTarget,
     gameStartedAt,
     gameDurationMs,
     leaderboard,
     securityScan,
-    simulateNearby,
-    setSimulateNearby,
+    simulatedTargetId,
+    setSimulatedTargetId,
     openAR,
     completeSecurityScan,
     collectionHistory,
@@ -56,15 +58,35 @@ export function HomePage() {
   // Rare objects count
   const rareCount = collectionHistory.filter((c) => c.rarity === 'rare').length;
 
-  // Distance calculation to current assigned target
-  const realDistance =
-    geo.latitude && geo.longitude && currentTarget
-      ? calculateDistanceMeters(geo.latitude, geo.longitude, currentTarget.latitude, currentTarget.longitude)
-      : null;
+  // Any uncollected object whose geofence the team is inside, clued or not
+  const nearbyTarget = simulatedTargetId
+    ? allTargets.find((t) => t.id === simulatedTargetId) || null
+    : geo.latitude !== null && geo.longitude !== null
+    ? findNearbyTarget(geo.latitude, geo.longitude)
+    : null;
+  const isBonusFind = !!nearbyTarget && !activeClues.some((c) => c.target.id === nearbyTarget.id);
 
-  const isNearby =
-    simulateNearby ||
-    (realDistance !== null && currentTarget ? realDistance <= currentTarget.radiusMeters : false);
+  // Test mode cycles: off -> at a clued object -> at a bonus (unclued) object -> off
+  const simulationMode: 'off' | 'clue' | 'bonus' = !simulatedTargetId
+    ? 'off'
+    : activeClues.some((c) => c.target.id === simulatedTargetId)
+    ? 'clue'
+    : 'bonus';
+  const cycleSimulation = () => {
+    if (simulationMode === 'off' && activeClues.length > 0) {
+      setSimulatedTargetId(activeClues[activeClues.length - 1].target.id);
+      return;
+    }
+    if (simulationMode !== 'bonus') {
+      const cluedIds = new Set(activeClues.map((c) => c.target.id));
+      const pool = allTargets.filter((t) => !team.collectedTargetIds.includes(t.id) && !cluedIds.has(t.id));
+      if (pool.length > 0) {
+        setSimulatedTargetId(pool[Math.floor(Math.random() * pool.length)].id);
+        return;
+      }
+    }
+    setSimulatedTargetId(null);
+  };
 
   const percentTimeElapsed = Math.min(
     100,
@@ -227,7 +249,7 @@ export function HomePage() {
 
         {/* 5. NEARBY OBJECT DETECTION (Prominent Animated Card) */}
         <AnimatePresence>
-          {isNearby && currentTarget && (
+          {nearbyTarget && (
             <motion.div
               initial={{ opacity: 0, y: 16, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -245,23 +267,27 @@ export function HomePage() {
                     <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500" />
                   </span>
                   <span className="text-xs font-black uppercase tracking-wider text-cyan-400">
-                    OBJECT DETECTED NEARBY
+                    {isBonusFind ? 'BONUS OBJECT DETECTED' : 'OBJECT DETECTED NEARBY'}
                   </span>
                 </div>
-                <RarityBadge rarity={currentTarget.rarity} showPoints={currentTarget.points} />
+                <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />
               </div>
 
               <div className="space-y-1 mb-4">
                 <div className="text-sm font-bold text-mirage-text">
-                  You are close to a hidden collectible.
+                  {isBonusFind
+                    ? 'An object off your clue list is hiding here.'
+                    : 'You are close to a hidden collectible.'}
                 </div>
                 <p className="text-xs text-mirage-textSecondary">
-                  Spatial signature locked in this sector. Deploy AR optical scanner to reveal the artifact.
+                  {isBonusFind
+                    ? 'Answer its question in AR to secure it and earn a new clue. Your current clues stay active.'
+                    : 'Spatial signature locked in this sector. Deploy AR optical scanner to reveal the artifact.'}
                 </p>
               </div>
 
               <button
-                onClick={openAR}
+                onClick={() => openAR(nearbyTarget)}
                 className="w-full py-3.5 px-4 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98]"
               >
                 <Sparkles className="w-4 h-4 fill-white" />
@@ -286,14 +312,18 @@ export function HomePage() {
 
           <button
             type="button"
-            onClick={() => setSimulateNearby(!simulateNearby)}
+            onClick={cycleSimulation}
             className={`px-2 py-1 rounded text-[10px] font-semibold border transition ${
-              simulateNearby
+              simulationMode !== 'off'
                 ? 'bg-mirage-accent/15 border-mirage-accent text-mirage-accent'
                 : 'bg-mirage-surface border-mirage-border text-mirage-textMuted hover:text-mirage-text'
             }`}
           >
-            {simulateNearby ? 'Simulated Nearby: ON' : 'Test Mode: Nearby Geofence'}
+            {simulationMode === 'clue'
+              ? 'Simulated: At Clue Object'
+              : simulationMode === 'bonus'
+              ? 'Simulated: At Bonus Object'
+              : 'Test Mode: Nearby Geofence'}
           </button>
         </div>
       </div>

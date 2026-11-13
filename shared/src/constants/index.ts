@@ -46,6 +46,11 @@ export const GAME_CONSTANTS = {
     LOCATION_CODE: 'COS',
   },
 
+  // Clue chain
+  CLUES: {
+    MAX_ACTIVE: 3, // A bonus find past this limit awards points but no new clue
+  },
+
   // Campus footprint count target
   TARGET_TOTAL_LOCATIONS: 50,
   RARE_LOCATION_COUNT: 3,
