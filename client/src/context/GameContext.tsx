@@ -10,6 +10,7 @@ import {
   LeaderboardEntry,
   SecurityScanEvent,
   SecurityNearbyResult,
+  ActivePowerUp,
 } from '@mirage/shared';
 import {
   loginWithGoogle,
@@ -327,6 +328,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTotalTeams(snapshot.totalTeams);
     });
     socket.on('leaderboard:rank', setMyEntry);
+    socket.on('powerup:activated', (powerUp: ActivePowerUp) => {
+      setTeamState((previous) => {
+        if (!previous) return previous;
+        const next = { ...previous, team: { ...previous.team, activePowerUp: powerUp } };
+        writeJson(STATE_KEY, next);
+        return next;
+      });
+      addNotification({
+        type: 'powerup',
+        title: `${powerUp.name} Activated`,
+        message: `${powerUp.description} Active for ${Math.ceil((powerUp.expiresAt - Date.now()) / 60_000)} minutes.`,
+        duration: 7000,
+      });
+    });
     socket.on('security:started', (scan) => {
       setSecurityScan(scan);
       setSecurityNearby({ scan: null, distanceMeters: null });
@@ -359,6 +374,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setSocketConnected(false);
     };
   }, [teamId, applyState, logout]);
+
+  // Clear the displayed power-up when its server-issued expiry time is reached.
+  useEffect(() => {
+    const expiresAt = team?.activePowerUp?.expiresAt;
+    if (!expiresAt) return;
+    const delay = Math.max(0, expiresAt - Date.now());
+    const timer = window.setTimeout(() => {
+      setTeamState((previous) => {
+        if (!previous?.team.activePowerUp || previous.team.activePowerUp.expiresAt > Date.now()) return previous;
+        const next = { ...previous, team: { ...previous.team, activePowerUp: null } };
+        writeJson(STATE_KEY, next);
+        return next;
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [team?.activePowerUp?.expiresAt]);
 
   // Test mode is available only when the server enables dev tools
   useEffect(() => {

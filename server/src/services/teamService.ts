@@ -11,6 +11,7 @@ import {
   CollectionResult,
   LeaderboardEntry,
   GAME_CONSTANTS,
+  ActivePowerUp,
   applyCollectionToClues,
   ensureStartingClue,
   isAnswerCorrect,
@@ -20,7 +21,7 @@ import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
 import { setCollected } from './collectedCache.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
-import { getGlobalScoreMultiplier } from './globalPowerUp.js';
+import { getActiveGlobalPowerUp, getGlobalScoreMultiplier } from './globalPowerUp.js';
 
 /** Target without its answer: sent only once a player is at the object or has collected it. */
 export function toPublicTarget(target: HeistTarget): HeistTarget {
@@ -50,7 +51,7 @@ function buildState(team: Team, collectionRows: CollectionRow[], members: TeamMe
   return { team, clueHints, collections, members, totalTargets: targetService.getAllTargets().length };
 }
 
-function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[]): Team {
+function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[], activePowerUp: ActivePowerUp | null): Team {
   return {
     id: row.id,
     name: row.name,
@@ -58,7 +59,7 @@ function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[]): Team {
     score: row.score,
     collectedTargetIds: collectedIds,
     clues,
-    activePowerUp: null,
+    activePowerUp,
     securityScanCleared: row.security_scan_cleared,
   };
 }
@@ -116,7 +117,8 @@ async function loadState(db: Queryable, teamRow: any, clues?: TeamClue[]): Promi
   const collections = await loadCollections(db, teamRow.id);
   const teamClues = clues ?? (await loadClues(db, teamRow.id));
   const members = await loadMembers(db, teamRow.id);
-  const team = rowToTeam(teamRow, collections.map((c) => c.targetId), teamClues);
+  const activePowerUp = await getActiveGlobalPowerUp();
+  const team = rowToTeam(teamRow, collections.map((c) => c.targetId), teamClues, activePowerUp);
   return buildState(team, collections, members);
 }
 

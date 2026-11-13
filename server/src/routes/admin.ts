@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { requireAdmin } from '../middleware/admin.js';
 import { startSecurityScan, toPublicSecurityScan } from '../services/securityScan.js';
-import { broadcastSecurityScanStarted } from '../services/realtime.js';
+import { broadcastPowerUpActivated, broadcastSecurityScanStarted } from '../services/realtime.js';
 import { activateGlobalPowerUp, GLOBAL_POWER_UP_FLAGS, GlobalPowerUpFlag } from '../services/globalPowerUp.js';
 
 export const adminRouter = Router();
@@ -63,9 +63,10 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
   }
 });
 
-/** POST /api/admin/powerup { flag: "2X_SCORE" } */
+/** POST /api/admin/powerup { flag: "2X_SCORE", minutes: 10 } */
 adminRouter.post('/powerup', async (req: Request, res: Response) => {
   const flag = req.body?.flag;
+  const minutes = Number(req.body?.minutes);
   if (typeof flag !== 'string' || !GLOBAL_POWER_UP_FLAGS.includes(flag as GlobalPowerUpFlag)) {
     res.status(400).json({
       success: false,
@@ -73,10 +74,15 @@ adminRouter.post('/powerup', async (req: Request, res: Response) => {
     });
     return;
   }
+  if (!Number.isFinite(minutes) || minutes <= 0) {
+    res.status(400).json({ success: false, error: 'A positive power-up duration in minutes is required.' });
+    return;
+  }
 
   try {
-    await activateGlobalPowerUp(flag as GlobalPowerUpFlag);
-    res.json({ success: true, flag, message: 'Global 2X_SCORE modifier activated.' });
+    const powerUp = await activateGlobalPowerUp(flag as GlobalPowerUpFlag, minutes);
+    broadcastPowerUpActivated(powerUp);
+    res.json({ success: true, flag, minutes, powerUp, message: `${powerUp.name} activated for ${minutes} minutes.` });
   } catch (error) {
     console.error('[adminRouter] Power-up activation error:', error);
     res.status(503).json({ success: false, error: 'Could not activate power-up. Redis must be available.' });

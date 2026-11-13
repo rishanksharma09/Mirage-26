@@ -190,6 +190,8 @@ export interface ServerToClientEvents {
   'security:started': (scan: SecurityScanEvent) => void;
   /** Sent to a team when its GPS position is inside the active security geofence. */
   'security:nearby': (result: SecurityNearbyResult) => void;
+  /** Broadcast when an admin activates a timed global power-up. */
+  'powerup:activated': (powerUp: ActivePowerUp) => void;
 }
 
 export interface ClientToServerEvents {

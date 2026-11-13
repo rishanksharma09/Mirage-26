@@ -8,6 +8,7 @@ import {
   type SecurityNearbyResult,
   type ServerToClientEvents,
   type TeamState,
+  type ActivePowerUp,
 } from '@mirage/shared';
 import { verifySession, SessionClaims } from './authService.js';
 import { teamService } from './teamService.js';
@@ -130,6 +131,11 @@ export function emitTeamState(state: TeamState): void {
 /** Broadcasts the public scan payload; the answer remains Redis-only. */
 export function broadcastSecurityScanStarted(scan: Parameters<ServerToClientEvents['security:started']>[0]): void {
   io?.emit('security:started', scan);
+}
+
+/** Broadcasts a timed global power-up so every connected team updates immediately. */
+export function broadcastPowerUpActivated(powerUp: ActivePowerUp): void {
+  io?.emit('powerup:activated', powerUp);
 }
 
 /** Connected sockets on this process (for health/load monitoring). */
