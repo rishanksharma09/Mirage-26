@@ -227,6 +227,90 @@ class TeamService {
     return res.rows.length > 0 ? loadState(pool, res.rows[0]) : null;
   }
 
+  /** Compact operational view used by the admin dashboard. */
+  public async getAdminTeamStatuses(): Promise<Array<Record<string, unknown>>> {
+    const res = await query(
+      `SELECT t.id, t.name, t.code, t.score, t.security_scan_cleared,
+              t.last_active_at, t.created_at,
+              COUNT(DISTINCT c.id)::int AS objects_collected,
+              COUNT(DISTINCT tc.id) FILTER (WHERE tc.status = 'active')::int AS active_clues,
+              COUNT(DISTINCT ur.id)::int AS registered_members
+       FROM teams t
+       LEFT JOIN collections c ON c.team_id = t.id
+       LEFT JOIN team_clues tc ON tc.team_id = t.id
+       LEFT JOIN portal_user_registrations ur ON ur.team_id = t.id
+       GROUP BY t.id
+       ORDER BY t.score DESC, t.last_active_at DESC NULLS LAST, t.name ASC`
+    );
+
+    const activePowerUp = await getActiveGlobalPowerUp();
+    return res.rows.map((row: any) => ({
+      teamId: row.id,
+      name: row.name,
+      code: row.code,
+      score: row.score,
+      securityScanCleared: row.security_scan_cleared,
+      lastActiveAt: row.last_active_at ? new Date(row.last_active_at).getTime() : null,
+      createdAt: row.created_at ? new Date(row.created_at).getTime() : null,
+      objectsCollected: row.objects_collected,
+      activeClues: row.active_clues,
+      registeredMembers: row.registered_members,
+      activePowerUp,
+    }));
+  }
+
+  /** Applies a manual score delta and records who/why it was changed by. */
+  public async adjustScore(
+    teamId: string,
+    delta: number,
+    reason: string
+  ): Promise<{ state: TeamState; adjustment: Record<string, unknown> } | null> {
+    return withTransaction(async (client) => {
+      const updated = await client.query(
+        `UPDATE teams
+         SET score = score + $1, score_reached_at = NOW(), last_active_at = NOW()
+         WHERE id = $2
+         RETURNING *`,
+        [delta, teamId]
+      );
+      if (!updated.rows[0]) return null;
+
+      const adjustment = await client.query(
+        `INSERT INTO score_adjustments (team_id, delta, score_after, reason)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, team_id, delta, score_after, reason, adjusted_at`,
+        [teamId, delta, updated.rows[0].score, reason]
+      );
+      return {
+        state: await loadState(client, updated.rows[0]),
+        adjustment: {
+          id: adjustment.rows[0].id,
+          teamId: adjustment.rows[0].team_id,
+          delta: adjustment.rows[0].delta,
+          scoreAfter: adjustment.rows[0].score_after,
+          reason: adjustment.rows[0].reason,
+          adjustedAt: new Date(adjustment.rows[0].adjusted_at).getTime(),
+        },
+      };
+    });
+  }
+
+  public async getScoreAdjustments(teamId: string): Promise<Array<Record<string, unknown>>> {
+    const res = await query(
+      `SELECT id, team_id, delta, score_after, reason, adjusted_at
+       FROM score_adjustments WHERE team_id = $1 ORDER BY adjusted_at DESC, id DESC`,
+      [teamId]
+    );
+    return res.rows.map((row: any) => ({
+      id: row.id,
+      teamId: row.team_id,
+      delta: row.delta,
+      scoreAfter: row.score_after,
+      reason: row.reason,
+      adjustedAt: new Date(row.adjusted_at).getTime(),
+    }));
+  }
+
   /** Teams that have entered the game, highest score first. */
   public async getLeaderboard(): Promise<LeaderboardEntry[]> {
     const rareIds = new Set(targetService.getAllTargets().filter((t) => t.rarity === 'rare').map((t) => t.id));

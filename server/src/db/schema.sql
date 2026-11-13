@@ -93,3 +93,16 @@ CREATE INDEX IF NOT EXISTS idx_teams_code ON teams(code);
 CREATE INDEX IF NOT EXISTS idx_collections_team ON collections(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_clues_team ON team_clues(team_id);
 
+-- Admin score changes are kept separately from gameplay collections so every
+-- manual correction has an audit trail.
+CREATE TABLE IF NOT EXISTS score_adjustments (
+  id SERIAL PRIMARY KEY,
+  team_id VARCHAR(64) NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  delta INT NOT NULL,
+  score_after INT NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  adjusted_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_score_adjustments_team ON score_adjustments(team_id, adjusted_at DESC);
+

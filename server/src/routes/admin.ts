@@ -1,11 +1,86 @@
 import { Router, Request, Response } from 'express';
 import { requireAdmin } from '../middleware/admin.js';
 import { startSecurityScan, toPublicSecurityScan } from '../services/securityScan.js';
-import { broadcastPowerUpActivated, broadcastSecurityScanStarted } from '../services/realtime.js';
+import { broadcastPowerUpActivated, broadcastSecurityScanStarted, emitTeamState } from '../services/realtime.js';
 import { activateGlobalPowerUp, GLOBAL_POWER_UP_FLAGS, GlobalPowerUpFlag } from '../services/globalPowerUp.js';
+import { teamService } from '../services/teamService.js';
+import { markLeaderboardDirty } from '../services/leaderboard.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
+
+function teamIdFromRequest(req: Request): string {
+  const value = req.params.teamId;
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** GET /api/admin/teams — operational status for every team. */
+adminRouter.get('/teams', async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, teams: await teamService.getAdminTeamStatuses() });
+  } catch (error) {
+    console.error('[adminRouter] Team status error:', error);
+    res.status(500).json({ success: false, error: 'Could not load team statuses.' });
+  }
+});
+
+/** GET /api/admin/teams/:teamId — full state for one team. */
+adminRouter.get('/teams/:teamId', async (req: Request, res: Response) => {
+  const teamId = teamIdFromRequest(req);
+  try {
+    const state = await teamService.getTeamState(teamId);
+    if (!state) {
+      res.status(404).json({ success: false, error: 'Team not found.' });
+      return;
+    }
+    res.json({ success: true, state, scoreAdjustments: await teamService.getScoreAdjustments(teamId) });
+  } catch (error) {
+    console.error('[adminRouter] Team detail error:', error);
+    res.status(500).json({ success: false, error: 'Could not load team details.' });
+  }
+});
+
+/** POST /api/admin/teams/:teamId/score — { delta: 100, reason: "Manual bonus" }. */
+adminRouter.post('/teams/:teamId/score', async (req: Request, res: Response) => {
+  const teamId = teamIdFromRequest(req);
+  const rawDelta = req.body?.delta;
+  const delta = Number(rawDelta);
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (!Number.isInteger(delta) || delta === 0 || !reason || reason.length > 500) {
+    res.status(400).json({ success: false, error: 'delta must be a non-zero integer and reason is required (max 500 characters).' });
+    return;
+  }
+
+  try {
+    const result = await teamService.adjustScore(teamId, delta, reason);
+    if (!result) {
+      res.status(404).json({ success: false, error: 'Team not found.' });
+      return;
+    }
+    emitTeamState(result.state);
+    await markLeaderboardDirty();
+    res.json({ success: true, ...result });
+  } catch (error) {
+    console.error('[adminRouter] Score adjustment error:', error);
+    res.status(500).json({ success: false, error: 'Could not adjust team score.' });
+  }
+});
+
+/** GET /api/admin/teams/:teamId/score-adjustments — audit history. */
+adminRouter.get('/teams/:teamId/score-adjustments', async (req: Request, res: Response) => {
+  const teamId = teamIdFromRequest(req);
+  try {
+    const state = await teamService.getTeamState(teamId);
+    if (!state) {
+      res.status(404).json({ success: false, error: 'Team not found.' });
+      return;
+    }
+    res.json({ success: true, adjustments: await teamService.getScoreAdjustments(teamId) });
+  } catch (error) {
+    console.error('[adminRouter] Score history error:', error);
+    res.status(500).json({ success: false, error: 'Could not load score history.' });
+  }
+});
 
 /** POST /api/admin/security-scan */
 adminRouter.post('/security-scan', async (req: Request, res: Response) => {
