@@ -7,7 +7,9 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 export default defineConfig({
   plugins: [
     react(),
-    basicSsl(), // Enables HTTPS on local network for WebXR & Geolocation testing
+    // HTTP by default. Set VITE_HTTPS=true to serve over self-signed HTTPS, which phones
+    // need for GPS/camera when opening the app via a LAN IP (http://localhost works without it).
+    ...(process.env.VITE_HTTPS === 'true' ? [basicSsl()] : []),
   ],
   resolve: {
     alias: {
