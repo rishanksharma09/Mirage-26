@@ -20,7 +20,6 @@ export interface HeistTarget {
   location: string;
   question: string;
   hint: string;
-  hints?: string[];
   answer: string;
   latitude: number;
   longitude: number;
@@ -28,17 +27,6 @@ export interface HeistTarget {
   rarity: ObjectCategory;
   points: number;
   model: TargetModel;
-}
-
-// Backward-compatible alias
-export type GameObject = HeistTarget;
-export type Clue = HeistTarget;
-export type Location = HeistTarget;
-
-export interface GeofenceCheckResult {
-  inside: boolean;
-  distanceMeters: number;
-  requiredRadiusMeters: number;
 }
 
 // --- Power-ups ---
@@ -73,15 +61,7 @@ export interface TeamClue {
   collectedAt?: number;           // Unix ms
 }
 
-// --- Team State & Telemetry ---
-export interface TeamTelemetry {
-  teamId: string;
-  latitude: number;
-  longitude: number;
-  accuracyMeters?: number;
-  timestamp: number;
-}
-
+// --- Team State ---
 export interface Team {
   id: string;
   name: string;
@@ -91,11 +71,43 @@ export interface Team {
   clues: TeamClue[];
   activePowerUp: ActivePowerUp | null;
   securityScanCleared: boolean;
-  hintsUsed: number;
-  shieldActive: boolean;
-  lastKnownLatitude?: number;
-  lastKnownLongitude?: number;
-  lastActiveAt: number;
+}
+
+/**
+ * What a team is told about a clue's object: only the hint text, never its location,
+ * coordinates or question. The question is revealed when the player stands at the
+ * object (nearby check) and opens it in AR.
+ */
+export interface ClueHint {
+  targetId: string;
+  hint: string;
+  rarity: ObjectCategory;
+  points: number;
+  modelName: string;
+}
+
+/** One object a team has collected. */
+export interface CollectionEntry {
+  targetId: string;
+  points: number;
+  collectedAt: number; // Unix ms
+  target: HeistTarget; // answer stripped
+}
+
+export interface TeamMember {
+  email: string;
+  isLeader: boolean;
+}
+
+/** Everything a signed-in player's app needs about their team. Sent by the server. */
+export interface TeamState {
+  team: Team;
+  /** Hint for each of the team's clues (no location, coordinates or question). */
+  clueHints: ClueHint[];
+  collections: CollectionEntry[];
+  members: TeamMember[];
+  /** Total number of objects in the game. */
+  totalTargets: number;
 }
 
 // --- Surprise Security Scan Event ---
@@ -113,59 +125,6 @@ export interface SecurityScanEvent {
   clearedTeamIds: string[];
 }
 
-// --- Game Flow & Narrative (ORACLE) ---
-export type GameStatus = 'idle' | 'briefing' | 'active' | 'ended';
-
-export interface GameState {
-  status: GameStatus;
-  gameDurationMinutes: number; // 150 minutes
-  startedAt: number | null;
-  endsAt: number | null;
-  securityScan: SecurityScanEvent | null;
-  activePowerUpCycle: number;
-  timeRemainingSeconds?: number;
-}
-
-export type TransmissionType = 'story' | 'alert' | 'hint' | 'powerup' | 'system';
-
-export interface OracleTransmission {
-  id: string;
-  type: TransmissionType;
-  title: string;
-  message: string;
-  timestamp: number;
-  isUrgent?: boolean;
-  teamId?: string; // If omitted, broadcast to all teams
-}
-
-// --- API Request & Response Contracts ---
-export interface ApiResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  message?: string;
-}
-
-export interface TeamLoginRequest {
-  code: string;
-  teamName?: string;
-}
-
-export interface TeamLoginResponse {
-  success: boolean;
-  token?: string;
-  team?: Team;
-  error?: string;
-}
-
-export interface CollectionAttemptRequest {
-  teamId: string;
-  targetId: string;
-  latitude: number;
-  longitude: number;
-  accuracyMeters?: number;
-}
-
 export interface CollectionResult {
   success: boolean;
   message: string;
@@ -173,42 +132,12 @@ export interface CollectionResult {
   collectedTarget?: HeistTarget;
   /** True when the collected object was the target of one of the team's active clues. */
   clueCompleted?: boolean;
-  /** Target of the newly issued clue, if one was issued. */
-  newClueTarget?: HeistTarget;
+  /** Hint of the newly issued clue, if one was issued. */
+  newClue?: ClueHint;
   /** True when no new clue was issued because the team already holds MAX_ACTIVE_CLUES. */
   clueSlotsFull?: boolean;
-  /** The team's full clue list after this collection. */
-  clues?: TeamClue[];
-  newScore?: number;
-  distanceMeters?: number;
-  requiredRadiusMeters?: number;
-}
-
-export interface UseHintRequest {
-  teamId: string;
-  targetId: string;
-}
-
-export interface UseHintResponse {
-  success: boolean;
-  hintIndex: number;
-  hint: string;
-  hintsRemaining: number;
-  error?: string;
-}
-
-export interface SecurityScanReportRequest {
-  teamId: string;
-  latitude: number;
-  longitude: number;
-  accuracyMeters?: number;
-}
-
-export interface SecurityScanReportResponse {
-  success: boolean;
-  message: string;
-  penaltyAvoided: boolean;
-  error?: string;
+  /** The team's full state after this collection. */
+  state?: TeamState;
 }
 
 export interface LeaderboardEntry {
@@ -221,35 +150,30 @@ export interface LeaderboardEntry {
   securityScanCleared: boolean;
 }
 
-// --- Admin Controls ---
-export interface AdminStartGameRequest {
-  durationMinutes?: number;
+/** Leaderboard broadcast to every player: the top of the table only, to keep messages small. */
+export interface LeaderboardSnapshot {
+  top: LeaderboardEntry[];
+  totalTeams: number;
+  updatedAt: number;
 }
 
-export interface AdminTriggerScanRequest {
-  durationMinutes?: number;
-  locationId?: string;
-}
-
-export interface AdminTriggerPowerUpRequest {
-  type?: PowerUpType;
-  durationMinutes?: number;
+/** Result of a nearby check: the closest uncollected object whose geofence contains the player. */
+export interface NearbyResult {
+  target: HeistTarget | null; // answer stripped
+  distanceMeters: number | null;
 }
 
 // --- WebSocket Event Signatures ---
 export interface ServerToClientEvents {
-  'game:state': (state: GameState) => void;
-  'game:started': (payload: { startedAt: number; durationMinutes: number }) => void;
-  'game:ended': (payload: { finalLeaderboard: LeaderboardEntry[] }) => void;
-  'leaderboard:update': (leaderboard: LeaderboardEntry[]) => void;
-  'oracle:transmission': (transmission: OracleTransmission) => void;
-  'powerup:spawned': (powerUp: ActivePowerUp) => void;
-  'powerup:expired': (payload: { type: PowerUpType }) => void;
-  'security:alert': (scanEvent: SecurityScanEvent) => void;
-  'team:score_update': (payload: { teamId: string; newScore: number; pointsAdded: number; reason: string }) => void;
+  /** Top of the leaderboard, sent to everyone at most every few seconds. */
+  'leaderboard:update': (snapshot: LeaderboardSnapshot) => void;
+  /** The receiving team's own row (rank, score), sent to that team's room. */
+  'leaderboard:rank': (entry: LeaderboardEntry | null) => void;
+  /** Sent to every connected member of a team when its state changes (e.g. a teammate collected an object). */
+  'team:state': (state: TeamState) => void;
 }
 
 export interface ClientToServerEvents {
-  'team:join': (payload: { teamId: string; code: string }) => void;
-  'team:telemetry': (payload: { teamId: string; latitude: number; longitude: number; accuracy?: number }) => void;
+  /** Ask which uncollected object (if any) the player is standing at. Answered via the ack callback. */
+  'nearby:check': (payload: { latitude: number; longitude: number }, ack: (result: NearbyResult) => void) => void;
 }

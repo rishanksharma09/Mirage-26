@@ -1,62 +1,53 @@
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
   Team,
   TeamClue,
+  ClueHint,
+  TeamState,
+  TeamMember,
+  CollectionEntry,
   HeistTarget,
   CollectionResult,
+  LeaderboardEntry,
+  GAME_CONSTANTS,
   applyCollectionToClues,
   ensureStartingClue,
+  isAnswerCorrect,
 } from '@mirage/shared';
 import { pool, query } from '../db/postgres.js';
 import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
+import { setCollected } from './collectedCache.js';
+import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
 
-function makeMemoryTeam(id: string, name: string, code: string): Team {
-  return {
-    id,
-    name,
-    code,
-    score: 0,
-    collectedTargetIds: [],
-    clues: [],
-    activePowerUp: null,
-    securityScanCleared: false,
-    hintsUsed: 0,
-    shieldActive: false,
-    lastActiveAt: Date.now(),
-  };
-}
-
-// In-memory fallback if PostgreSQL is not currently running
-const memoryTeams: Map<string, Team> = new Map(
-  [
-    makeMemoryTeam('team_alpha', 'Ghost Operatives', 'ALPHA1'),
-    makeMemoryTeam('team_bravo', 'Cyber Syndicate', 'BRAVO2'),
-    makeMemoryTeam('team_charlie', 'Nightshade Unit', 'CHARLIE3'),
-    makeMemoryTeam('team_delta', 'Quantum Rogues', 'DELTA4'),
-  ].map((t) => [t.id, t])
-);
-
-/** Target without its answer, safe to send to clients for clues they haven't solved. */
+/** Target without its answer: sent only once a player is at the object or has collected it. */
 export function toPublicTarget(target: HeistTarget): HeistTarget {
   return { ...target, answer: '' };
 }
 
-export interface TeamWithClues {
-  team: Team;
-  /** Targets referenced by the team's clues (answers stripped). */
-  clueTargets: HeistTarget[];
-}
-
-function withClueTargets(team: Team): TeamWithClues {
-  const clueTargets = team.clues
-    .map((c) => targetService.getTargetById(c.targetId))
-    .filter((t): t is HeistTarget => !!t)
-    .map(toPublicTarget);
-  return { team, clueTargets };
+/** What a clue reveals before the object is found: the hint only. */
+function toClueHint(targetId: string): ClueHint | null {
+  const t = targetService.getTargetById(targetId);
+  if (!t) return null;
+  return { targetId: t.id, hint: t.hint || '', rarity: t.rarity, points: t.points, modelName: t.model?.name || '' };
 }
 
 type Queryable = Pick<PoolClient, 'query'>;
+type CollectionRow = { targetId: string; points: number; collectedAt: number };
+
+function buildState(team: Team, collectionRows: CollectionRow[], members: TeamMember[]): TeamState {
+  const publicTarget = (id: string) => {
+    const t = targetService.getTargetById(id);
+    return t ? toPublicTarget(t) : null;
+  };
+  const clueHints = team.clues.map((c) => toClueHint(c.targetId)).filter((h): h is ClueHint => !!h);
+  const collections: CollectionEntry[] = collectionRows.flatMap((c) => {
+    const target = publicTarget(c.targetId);
+    return target ? [{ ...c, target }] : [];
+  });
+  return { team, clueHints, collections, members, totalTargets: targetService.getAllTargets().length };
+}
 
 function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[]): Team {
   return {
@@ -68,17 +59,19 @@ function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[]): Team {
     clues,
     activePowerUp: null,
     securityScanCleared: row.security_scan_cleared,
-    hintsUsed: row.hints_used,
-    shieldActive: false,
-    lastKnownLatitude: row.last_known_lat,
-    lastKnownLongitude: row.last_known_lon,
-    lastActiveAt: new Date(row.last_active_at).getTime(),
   };
 }
 
-async function loadCollectedIds(db: Queryable, teamId: string): Promise<string[]> {
-  const res = await db.query(`SELECT target_id FROM collections WHERE team_id = $1`, [teamId]);
-  return res.rows.map((r: any) => r.target_id);
+async function loadCollections(db: Queryable, teamId: string): Promise<CollectionRow[]> {
+  const res = await db.query(
+    `SELECT target_id, points_awarded, collected_at FROM collections WHERE team_id = $1 ORDER BY collected_at, id`,
+    [teamId]
+  );
+  return res.rows.map((r: any) => ({
+    targetId: r.target_id,
+    points: r.points_awarded,
+    collectedAt: new Date(r.collected_at).getTime(),
+  }));
 }
 
 async function loadClues(db: Queryable, teamId: string): Promise<TeamClue[]> {
@@ -96,6 +89,19 @@ async function loadClues(db: Queryable, teamId: string): Promise<TeamClue[]> {
   }));
 }
 
+/** Registered members from the imported portal data (empty for dev teams). */
+async function loadMembers(db: Queryable, teamId: string): Promise<TeamMember[]> {
+  const res = await db.query(
+    `SELECT ur.email, (ur.user_id = tr.leader_user_id) AS is_leader
+     FROM portal_user_registrations ur
+     JOIN portal_team_registrations tr ON tr.id = ur.team_id
+     WHERE ur.team_id = $1
+     ORDER BY is_leader DESC, ur.email`,
+    [teamId]
+  );
+  return res.rows.map((r: any) => ({ email: r.email, isLeader: !!r.is_leader }));
+}
+
 async function insertClue(db: Queryable, teamId: string, clue: TeamClue): Promise<void> {
   await db.query(
     `INSERT INTO team_clues (team_id, target_id, source_target_id, status, issued_at)
@@ -105,13 +111,27 @@ async function insertClue(db: Queryable, teamId: string, clue: TeamClue): Promis
   );
 }
 
-/** Connects to Postgres, or returns null when the database is unreachable. */
-async function tryConnect(): Promise<PoolClient | null> {
+async function loadState(db: Queryable, teamRow: any, clues?: TeamClue[]): Promise<TeamState> {
+  const collections = await loadCollections(db, teamRow.id);
+  const teamClues = clues ?? (await loadClues(db, teamRow.id));
+  const members = await loadMembers(db, teamRow.id);
+  const team = rowToTeam(teamRow, collections.map((c) => c.targetId), teamClues);
+  return buildState(team, collections, members);
+}
+
+/** Runs `fn` inside a Postgres transaction (BEGIN … COMMIT, ROLLBACK on error). */
+async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
   try {
-    return await pool.connect();
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
   } catch (err) {
-    console.warn('[TeamService] Database unavailable (falling back to memory):', (err as Error).message);
-    return null;
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
 }
 
@@ -120,14 +140,18 @@ async function tryConnect(): Promise<PoolClient | null> {
  * Caller must hold the team row lock (SELECT ... FOR UPDATE) inside a transaction,
  * so two members entering at once can't each issue a starting clue.
  */
-async function loadWithStartingClue(client: PoolClient, teamRow: any): Promise<TeamWithClues> {
-  const collectedIds = await loadCollectedIds(client, teamRow.id);
+async function loadWithStartingClue(client: PoolClient, teamRow: any): Promise<TeamState> {
+  const collections = await loadCollections(client, teamRow.id);
   const existing = await loadClues(client, teamRow.id);
-  const clues = ensureStartingClue(existing, targetService.getAllTargets(), collectedIds);
+  const clues = ensureStartingClue(
+    existing,
+    targetService.getAllTargets(),
+    collections.map((c) => c.targetId)
+  );
   if (clues !== existing) {
     await insertClue(client, teamRow.id, clues[0]);
   }
-  return withClueTargets(rowToTeam(teamRow, collectedIds, clues));
+  return loadState(client, teamRow, clues);
 }
 
 class TeamService {
@@ -135,100 +159,65 @@ class TeamService {
    * Enters the game as a team imported from the registration portal.
    * Creates the game team on its first member's login; later members join it.
    */
-  public async enterPortalTeam(portal: { teamId: string; teamName: string; inviteCode: string }): Promise<TeamWithClues> {
-    const client = await tryConnect();
-    if (!client) throw new Error('Database unavailable.');
-    try {
-      await client.query('BEGIN');
+  public async enterPortalTeam(portal: { teamId: string; teamName: string; inviteCode: string }): Promise<TeamState> {
+    return withTransaction(async (client) => {
       await client.query(
-        `INSERT INTO teams (id, name, code, score, hints_used, security_scan_cleared, last_active_at)
-         VALUES ($1, $2, $3, 0, 0, false, NOW())
+        `INSERT INTO teams (id, name, code, last_active_at)
+         VALUES ($1, $2, $3, NOW())
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, last_active_at = NOW()`,
         [portal.teamId, portal.teamName.slice(0, 128), (portal.inviteCode || portal.teamId).slice(0, 32)]
       );
       const res = await client.query(`SELECT * FROM teams WHERE id = $1 FOR UPDATE`, [portal.teamId]);
-      const result = await loadWithStartingClue(client, res.rows[0]);
-      await client.query('COMMIT');
-      return result;
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
+      return loadWithStartingClue(client, res.rows[0]);
+    });
   }
-
 
   /**
-   * DEV ONLY (ALLOW_DEV_LOGIN=true): authenticate team by code or register custom team.
-   * Issues the team's starting clue the first time it logs in.
+   * DEV ONLY (ALLOW_DEV_LOGIN=true): enter a test team by code, creating it on first use
+   * (named `teamName`, or the code itself). Issues the starting clue the first time.
    */
-  public async login(code: string, teamName?: string): Promise<TeamWithClues | null> {
-    const normalizedCode = code.trim().toUpperCase();
-
-    // 1. Try PostgreSQL
-    const client = await tryConnect();
-    if (client) {
-      try {
-        await client.query('BEGIN');
-        let res = await client.query(`SELECT * FROM teams WHERE UPPER(code) = $1 FOR UPDATE`, [normalizedCode]);
-        let teamRow = res.rows[0];
-
-        if (!teamRow && teamName) {
-          res = await client.query(
-            `INSERT INTO teams (id, name, code, score, hints_used, security_scan_cleared, last_active_at)
-             VALUES ($1, $2, $3, 0, 0, false, NOW())
-             RETURNING *`,
-            [`team_${Date.now()}`, teamName, normalizedCode]
-          );
-          teamRow = res.rows[0];
-        }
-
-        if (!teamRow) {
-          await client.query('ROLLBACK');
-          return null;
-        }
-
-        const result = await loadWithStartingClue(client, teamRow);
-        await client.query('COMMIT');
-        return result;
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
-      } finally {
-        client.release();
+  public async login(code: string, teamName?: string): Promise<TeamState> {
+    const normalizedCode = code.trim().toUpperCase().slice(0, 32);
+    return withTransaction(async (client) => {
+      let res = await client.query(`SELECT * FROM teams WHERE UPPER(code) = $1 FOR UPDATE`, [normalizedCode]);
+      if (!res.rows[0]) {
+        res = await client.query(
+          `INSERT INTO teams (id, name, code, last_active_at)
+           VALUES ($1, $2, $3, NOW())
+           RETURNING *`,
+          [`team_${randomUUID()}`, (teamName?.trim() || normalizedCode).slice(0, 128), normalizedCode]
+        );
       }
-    }
-
-    // 2. In-Memory Fallback
-    let memTeam = Array.from(memoryTeams.values()).find((t) => t.code.toUpperCase() === normalizedCode);
-
-    if (!memTeam && teamName) {
-      memTeam = makeMemoryTeam(`team_${Date.now()}`, teamName, normalizedCode);
-      memoryTeams.set(memTeam.id, memTeam);
-    }
-
-    if (!memTeam) return null;
-
-    memTeam.clues = ensureStartingClue(memTeam.clues, targetService.getAllTargets(), memTeam.collectedTargetIds);
-    memTeam.lastActiveAt = Date.now();
-    return withClueTargets(memTeam);
+      return loadWithStartingClue(client, res.rows[0]);
+    });
   }
 
-  public async getTeamById(teamId: string): Promise<TeamWithClues | null> {
-    try {
-      const res = await query(`SELECT * FROM teams WHERE id = $1`, [teamId]);
-      if (res.rows.length > 0) {
-        const collectedIds = await loadCollectedIds(pool, teamId);
-        const clues = await loadClues(pool, teamId);
-        return withClueTargets(rowToTeam(res.rows[0], collectedIds, clues));
-      }
-    } catch {
-      // Fallback
-    }
+  public async getTeamState(teamId: string): Promise<TeamState | null> {
+    const res = await query(`SELECT * FROM teams WHERE id = $1`, [teamId]);
+    return res.rows.length > 0 ? loadState(pool, res.rows[0]) : null;
+  }
 
-    const memTeam = memoryTeams.get(teamId);
-    return memTeam ? withClueTargets(memTeam) : null;
+  /** Teams that have entered the game, highest score first. */
+  public async getLeaderboard(): Promise<LeaderboardEntry[]> {
+    const rareIds = new Set(targetService.getAllTargets().filter((t) => t.rarity === 'rare').map((t) => t.id));
+    const res = await query(
+      `SELECT t.id, t.name, t.score, t.security_scan_cleared,
+              COALESCE(array_agg(c.target_id) FILTER (WHERE c.target_id IS NOT NULL), '{}') AS ids
+       FROM teams t
+       LEFT JOIN collections c ON c.team_id = t.id
+       GROUP BY t.id
+       ORDER BY t.score DESC, t.name`
+    );
+
+    return res.rows.map((r: any, i: number) => ({
+      rank: i + 1,
+      teamId: r.id,
+      teamName: r.name,
+      score: r.score,
+      objectsCollectedCount: r.ids.length,
+      rareObjectsCount: (r.ids as string[]).filter((id) => rareIds.has(id)).length,
+      securityScanCleared: r.security_scan_cleared,
+    }));
   }
 
   /**
@@ -241,12 +230,22 @@ class TeamService {
     targetId: string,
     userLat: number,
     userLon: number,
-    userAnswer?: string
+    userAnswer?: string,
+    accuracyMeters?: number
   ): Promise<CollectionResult> {
     const target = targetService.getTargetById(targetId);
     if (!target) return { success: false, message: 'Target does not exist.' };
 
-    // 1. Check Geofence
+    // 1. GPS quality: a very rough fix could place the player anywhere
+    const maxAccuracy = GAME_CONSTANTS.GEOFENCE.MAX_ALLOWABLE_ACCURACY_METERS;
+    if (typeof accuracyMeters === 'number' && accuracyMeters > maxAccuracy) {
+      return {
+        success: false,
+        message: `GPS signal too weak (±${Math.round(accuracyMeters)}m). Move into the open and try again.`,
+      };
+    }
+
+    // 2. Check Geofence
     const { inside, distanceMeters } = isWithinGeofence(
       userLat,
       userLon,
@@ -258,111 +257,81 @@ class TeamService {
     if (!inside) {
       return {
         success: false,
-        message: `Out of range. You are ${distanceMeters}m from ${target.location} (required within ${target.radiusMeters}m).`,
-        distanceMeters,
-        requiredRadiusMeters: target.radiusMeters,
+        message: `Out of range. You are ${distanceMeters}m from the object (required within ${target.radiusMeters}m).`,
       };
     }
 
-    // 2. Check Answer if required
-    if (target.answer && target.answer.trim()) {
-      const cleanExpected = target.answer.trim().toLowerCase();
-      const cleanUser = (userAnswer || '').trim().toLowerCase();
-      if (cleanExpected !== cleanUser) {
-        return {
-          success: false,
-          message: 'Incorrect answer. Try again!',
-          distanceMeters,
-          requiredRadiusMeters: target.radiusMeters,
-        };
-      }
+    // 3. Check Answer (with a limit on wrong guesses per object)
+    const waitSeconds = await secondsUntilUnlocked(teamId, targetId);
+    if (waitSeconds > 0) {
+      return {
+        success: false,
+        message: `Too many wrong answers. Try this object again in ${waitSeconds}s.`,
+      };
+    }
+    if (!isAnswerCorrect(target.answer, userAnswer || '')) {
+      const remaining = await recordWrongAnswer(teamId, targetId);
+      return {
+        success: false,
+        message:
+          remaining === 0
+            ? 'Incorrect answer. Too many attempts: this object is locked for a minute.'
+            : remaining !== null && remaining <= 2
+            ? `Incorrect answer. ${remaining} attempt${remaining === 1 ? '' : 's'} left before a short lockout.`
+            : 'Incorrect answer. Try again!',
+      };
     }
 
     const points = target.points;
     const allTargets = targetService.getAllTargets();
 
-    // 3. Persist (Postgres, or memory if the DB is unreachable)
-    const client = await tryConnect();
-    let newScore: number;
-    let outcome: ReturnType<typeof applyCollectionToClues>;
+    // 4. Persist: one transaction, team row locked so teammates' collections can't interleave
+    const saved = await withTransaction(async (client) => {
+      const teamRes = await client.query(`SELECT id FROM teams WHERE id = $1 FOR UPDATE`, [teamId]);
+      if (teamRes.rows.length === 0) return { ok: false as const, error: 'Team not found.' };
 
-    if (client) {
-      try {
-        await client.query('BEGIN');
-        // Lock the team row so simultaneous collections by teammates are serialised.
-        const teamRes = await client.query(`SELECT id FROM teams WHERE id = $1 FOR UPDATE`, [teamId]);
-        if (teamRes.rows.length === 0) {
-          await client.query('ROLLBACK');
-          return { success: false, message: 'Team not found.' };
-        }
+      const collectedIds = (await loadCollections(client, teamId)).map((c) => c.targetId);
+      if (collectedIds.includes(targetId)) return { ok: false as const, error: 'Your team has already collected this object.' };
 
-        const collectedIds = await loadCollectedIds(client, teamId);
-        if (collectedIds.includes(targetId)) {
-          await client.query('ROLLBACK');
-          return { success: false, message: 'Your team has already collected this object.' };
-        }
+      await client.query(
+        `INSERT INTO collections (team_id, target_id, points_awarded, latitude, longitude, distance_meters)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [teamId, targetId, points, userLat, userLon, distanceMeters]
+      );
 
+      const outcome = applyCollectionToClues(await loadClues(client, teamId), collectedIds, targetId, allTargets);
+      if (outcome.clueCompleted) {
         await client.query(
-          `INSERT INTO collections (team_id, target_id, points_awarded, latitude, longitude, distance_meters)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [teamId, targetId, points, userLat, userLon, distanceMeters]
+          `UPDATE team_clues SET status = 'collected', collected_at = NOW()
+           WHERE team_id = $1 AND target_id = $2 AND status = 'active'`,
+          [teamId, targetId]
         );
-
-        const clues = await loadClues(client, teamId);
-        outcome = applyCollectionToClues(clues, collectedIds, targetId, allTargets);
-
-        if (outcome.clueCompleted) {
-          await client.query(
-            `UPDATE team_clues SET status = 'collected', collected_at = NOW()
-             WHERE team_id = $1 AND target_id = $2 AND status = 'active'`,
-            [teamId, targetId]
-          );
-        }
-        if (outcome.newClue) {
-          await insertClue(client, teamId, outcome.newClue);
-        }
-
-        const updateRes = await client.query(
-          `UPDATE teams SET score = score + $1, last_active_at = NOW() WHERE id = $2 RETURNING score`,
-          [points, teamId]
-        );
-        newScore = updateRes.rows[0].score;
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
-      } finally {
-        client.release();
       }
-    } else {
-      const mem = memoryTeams.get(teamId);
-      if (!mem) return { success: false, message: 'Team not found.' };
-      if (mem.collectedTargetIds.includes(targetId)) {
-        return { success: false, message: 'Your team has already collected this object.' };
-      }
+      if (outcome.newClue) await insertClue(client, teamId, outcome.newClue);
 
-      outcome = applyCollectionToClues(mem.clues, mem.collectedTargetIds, targetId, allTargets);
-      mem.collectedTargetIds.push(targetId);
-      mem.clues = outcome.clues;
-      mem.score += points;
-      mem.lastActiveAt = Date.now();
-      newScore = mem.score;
-    }
+      const updateRes = await client.query(
+        `UPDATE teams SET score = score + $1, last_active_at = NOW() WHERE id = $2 RETURNING *`,
+        [points, teamId]
+      );
+      return { ok: true as const, outcome, state: await loadState(client, updateRes.rows[0]) };
+    });
 
-    const newClueTarget = outcome.newClue ? targetService.getTargetById(outcome.newClue.targetId) : undefined;
+    if (!saved.ok) return { success: false, message: saved.error };
+    const { outcome, state } = saved;
+
+    // Refresh the nearby-check cache from the committed truth
+    await setCollected(teamId, state.team.collectedTargetIds);
+
 
     return {
       success: true,
       message: `Correct! Secured ${target.model.name}! +${points} PTS.`,
       pointsAwarded: points,
-      collectedTarget: target,
+      collectedTarget: toPublicTarget(target),
       clueCompleted: outcome.clueCompleted,
-      newClueTarget: newClueTarget ? toPublicTarget(newClueTarget) : undefined,
+      newClue: outcome.newClue ? toClueHint(outcome.newClue.targetId) ?? undefined : undefined,
       clueSlotsFull: outcome.slotsFull,
-      clues: outcome.clues,
-      newScore,
-      distanceMeters,
-      requiredRadiusMeters: target.radiusMeters,
+      state,
     };
   }
 }

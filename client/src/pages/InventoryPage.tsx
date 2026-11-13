@@ -1,25 +1,21 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Package,
-  Sparkles,
   X,
-  Clock,
   HelpCircle,
   Box,
-  Layers,
 } from 'lucide-react';
 import { useGame, CollectionRecord } from '../context/GameContext';
 import { RarityBadge, EmptyState, PageTransition } from '../components/ui/shared';
 import { ModelViewer3D } from '../components/ModelViewer3D';
 
 export function InventoryPage() {
-  const { collectionHistory, team } = useGame();
+  const { collectionHistory } = useGame();
   const [selectedRelic, setSelectedRelic] = useState<CollectionRecord | null>(null);
 
   // Summary counts
   const totalObjects = collectionHistory.length;
-  const totalPoints = collectionHistory.reduce((sum, c) => sum + c.points, 0);
   const commonCount = collectionHistory.filter((c) => c.rarity === 'common').length;
   const uncommonCount = collectionHistory.filter((c) => c.rarity === 'uncommon').length;
   const rareCount = collectionHistory.filter((c) => c.rarity === 'rare').length;

@@ -11,18 +11,14 @@ teamRouter.get('/me', requireAuth, async (_req: Request, res: Response) => {
   const { teamId } = getSession(res);
 
   try {
-    const result = await teamService.getTeamById(teamId);
+    const state = await teamService.getTeamState(teamId);
 
-    if (!result) {
+    if (!state) {
       res.status(404).json({ success: false, error: 'Team not found.' });
       return;
     }
 
-    res.json({
-      success: true,
-      team: result.team,
-      clueTargets: result.clueTargets,
-    });
+    res.json({ success: true, state });
   } catch (error) {
     console.error('[teamRouter] Get team error:', error);
     res.status(500).json({ success: false, error: 'Internal server error.' });

@@ -1,19 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
   X,
   ShieldAlert,
-  ShieldCheck,
   Zap,
-  Info,
   CheckCircle2,
   AlertTriangle,
   Radio,
-  Clock,
   Trash2,
   Play,
-  RotateCcw,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { formatTime } from './ui/shared';

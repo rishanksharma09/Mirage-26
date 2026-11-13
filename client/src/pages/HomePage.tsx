@@ -1,40 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles,
   Zap,
-  AlertTriangle,
-  Radio,
-  CheckCircle2,
   Navigation,
-  Crosshair,
   ShieldAlert,
   Bell,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { useGeolocation } from '../utils/useGeolocation';
 import { RarityBadge, StatCard, formatTime, PageTransition } from '../components/ui/shared';
 
 export function HomePage() {
   const {
     team,
-    allTargets,
     activeClues,
-    findNearbyTarget,
+    geo,
+    nearbyTarget,
+    devTargets,
+    simulatedTarget,
+    setSimulatedTarget,
     gameStartedAt,
     gameDurationMs,
-    leaderboard,
+    myRank,
+    totalTeams,
     securityScan,
-    simulatedTargetId,
-    setSimulatedTargetId,
     openAR,
     completeSecurityScan,
     collectionHistory,
     notifications,
     openNotificationPanel,
   } = useGame();
-
-  const geo = useGeolocation(true);
 
   // Countdown timer calculation
   const [timeRemaining, setTimeRemaining] = useState<number>(() => {
@@ -53,39 +48,39 @@ export function HomePage() {
   if (!team) return null;
 
   // Leaderboard rank
-  const myRank = leaderboard.findIndex((t) => t.teamId === team.id) + 1 || 1;
 
   // Rare objects count
   const rareCount = collectionHistory.filter((c) => c.rarity === 'rare').length;
 
-  // Any uncollected object whose geofence the team is inside, clued or not
-  const nearbyTarget = simulatedTargetId
-    ? allTargets.find((t) => t.id === simulatedTargetId) || null
-    : geo.latitude !== null && geo.longitude !== null
-    ? findNearbyTarget(geo.latitude, geo.longitude)
-    : null;
-  const isBonusFind = !!nearbyTarget && !activeClues.some((c) => c.target.id === nearbyTarget.id);
+  // nearbyTarget: any uncollected object whose geofence the team is inside (server-checked), clued or not
+  const isBonusFind = !!nearbyTarget && !activeClues.some((c) => c.clue.targetId === nearbyTarget.id);
 
-  // Test mode cycles: off -> at a clued object -> at a bonus (unclued) object -> off
-  const simulationMode: 'off' | 'clue' | 'bonus' = !simulatedTargetId
+  // Test mode (server ALLOW_DEV_LOGIN=true only) cycles:
+  // off -> at a clued object -> at a bonus (unclued) object -> off
+  const testModeAvailable = devTargets.length > 0;
+  const simulationMode: 'off' | 'clue' | 'bonus' = !simulatedTarget
     ? 'off'
-    : activeClues.some((c) => c.target.id === simulatedTargetId)
+    : activeClues.some((c) => c.clue.targetId === simulatedTarget.id)
     ? 'clue'
     : 'bonus';
   const cycleSimulation = () => {
-    if (simulationMode === 'off' && activeClues.length > 0) {
-      setSimulatedTargetId(activeClues[activeClues.length - 1].target.id);
+    // Test mode only: the full object (with coordinates) comes from the dev-only object list
+    const cluedTarget = activeClues.length
+      ? devTargets.find((t) => t.id === activeClues[activeClues.length - 1].clue.targetId)
+      : undefined;
+    if (simulationMode === 'off' && cluedTarget) {
+      setSimulatedTarget(cluedTarget);
       return;
     }
     if (simulationMode !== 'bonus') {
-      const cluedIds = new Set(activeClues.map((c) => c.target.id));
-      const pool = allTargets.filter((t) => !team.collectedTargetIds.includes(t.id) && !cluedIds.has(t.id));
+      const cluedIds = new Set(activeClues.map((c) => c.clue.targetId));
+      const pool = devTargets.filter((t) => !team.collectedTargetIds.includes(t.id) && !cluedIds.has(t.id));
       if (pool.length > 0) {
-        setSimulatedTargetId(pool[Math.floor(Math.random() * pool.length)].id);
+        setSimulatedTarget(pool[Math.floor(Math.random() * pool.length)]);
         return;
       }
     }
-    setSimulatedTargetId(null);
+    setSimulatedTarget(null);
   };
 
   const percentTimeElapsed = Math.min(
@@ -197,8 +192,8 @@ export function HomePage() {
           />
           <StatCard
             label="Current Rank"
-            value={`#${myRank}`}
-            sublabel={`OF ${leaderboard.length} TEAMS`}
+            value={myRank ? `#${myRank}` : '—'}
+            sublabel={`OF ${totalTeams || '—'} TEAMS`}
           />
         </div>
 
@@ -310,6 +305,7 @@ export function HomePage() {
             </span>
           </div>
 
+          {testModeAvailable && (
           <button
             type="button"
             onClick={cycleSimulation}
@@ -325,6 +321,7 @@ export function HomePage() {
               ? 'Simulated: At Bonus Object'
               : 'Test Mode: Nearby Geofence'}
           </button>
+          )}
         </div>
       </div>
     </PageTransition>

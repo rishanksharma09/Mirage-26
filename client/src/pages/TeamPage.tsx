@@ -1,30 +1,23 @@
-import React from 'react';
 import {
   Users,
   Shield,
-  Trophy,
   LogOut,
   CheckCircle2,
   AlertTriangle,
   Info,
-  Award,
-  Zap,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { MOCK_TEAM_MEMBERS } from '../mockData';
-import { StatCard, PageTransition } from '../components/ui/shared';
+import { PageTransition } from '../components/ui/shared';
 
 export function TeamPage() {
-  const { team, logout, leaderboard, securityScan } = useGame();
+  const { team, logout, myRank, members: registered, player } = useGame();
 
   if (!team) return null;
 
-  const myRank = leaderboard.findIndex((t) => t.teamId === team.id) + 1 || 1;
-  const members = MOCK_TEAM_MEMBERS[team.id] || [
-    { name: 'Operative Alpha', role: 'Team Lead' },
-    { name: 'Operative Beta', role: 'Field Navigator' },
-    { name: 'Operative Gamma', role: 'Cipher Specialist' },
-  ];
+  const members = registered.map((m) => ({
+    name: m.email,
+    role: m.email === player?.email ? (m.isLeader ? 'Team Lead (you)' : 'You') : m.isLeader ? 'Team Lead' : 'Member',
+  }));
 
   return (
     <PageTransition>
@@ -81,7 +74,7 @@ export function TeamPage() {
             <div className="p-2 rounded-xl bg-mirage-bgAlt border border-mirage-border">
               <div className="text-[10px] text-mirage-textMuted uppercase font-semibold">RANK</div>
               <div className="text-base font-black text-amber-400 font-display mt-0.5">
-                #{myRank}
+                {myRank ? `#${myRank}` : '—'}
               </div>
             </div>
           </div>
@@ -122,17 +115,14 @@ export function TeamPage() {
               >
                 <div className="flex items-center space-x-3">
                   <div className="w-7 h-7 rounded-lg bg-mirage-surfaceAlt border border-mirage-border flex items-center justify-center font-bold text-xs text-mirage-textSecondary">
-                    {m.name.charAt(0)}
+                    {m.name.charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-mirage-text">{m.name}</div>
+                    <div className="text-xs font-bold text-mirage-text break-all">{m.name}</div>
                     <div className="text-[10px] text-mirage-textMuted">{m.role}</div>
                   </div>
                 </div>
 
-                <span className="text-[10px] text-emerald-400 font-semibold px-2 py-0.5 rounded bg-emerald-500/10">
-                  ONLINE
-                </span>
               </div>
             ))}
           </div>

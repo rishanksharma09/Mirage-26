@@ -7,20 +7,9 @@ export const GAME_CONSTANTS = {
   TOTAL_DURATION_MINUTES: 150,
   FINAL_WARNING_MINUTES: 145,
 
-  // Object scoring by rarity
-  POINTS: {
-    COMMON: 100,
-    UNCOMMON_MIN: 150,
-    UNCOMMON_MAX: 200,
-    RARE_MIN: 300,
-    RARE_MAX: 500,
-  },
-
   // GPS & Geofencing
   GEOFENCE: {
-    DEFAULT_RADIUS_METERS: 20,
-    WARNING_DISTANCE_METERS: 50,
-    MAX_ALLOWABLE_ACCURACY_METERS: 35,
+    MAX_ALLOWABLE_ACCURACY_METERS: 35, // collections with a worse GPS fix are rejected
   },
 
   // Power-up schedule
@@ -46,13 +35,20 @@ export const GAME_CONSTANTS = {
     LOCATION_CODE: 'COS',
   },
 
+  // Live updates & load protection
+  LIVE: {
+    LEADERBOARD_TOP_N: 20,             // rows broadcast to everyone
+    LEADERBOARD_INTERVAL_MS: 5000,     // max one leaderboard broadcast per interval
+    NEARBY_MIN_INTERVAL_MS: 2000,      // server ignores nearby checks faster than this per connection
+    NEARBY_MOVE_METERS: 10,            // client re-checks after moving this far...
+    NEARBY_MAX_AGE_MS: 15000,          // ...or after this long
+    WRONG_ANSWERS_PER_WINDOW: 5,       // per team, per object
+    WRONG_ANSWER_WINDOW_SECONDS: 60,
+  },
+
   // Clue chain
   CLUES: {
     MAX_ACTIVE: 3, // A bonus find past this limit awards points but no new clue
   },
-
-  // Campus footprint count target
-  TARGET_TOTAL_LOCATIONS: 50,
-  RARE_LOCATION_COUNT: 3,
 } as const;
 

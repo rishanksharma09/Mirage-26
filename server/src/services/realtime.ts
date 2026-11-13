@@ -1,0 +1,111 @@
+import type http from 'node:http';
+import { Server } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
+import {
+  GAME_CONSTANTS,
+  type ClientToServerEvents,
+  type NearbyResult,
+  type ServerToClientEvents,
+  type TeamState,
+} from '@mirage/shared';
+import { verifySession, SessionClaims } from './authService.js';
+import { teamService } from './teamService.js';
+import { findNearby } from './nearby.js';
+import { startLeaderboardBroadcaster, getLeaderboardFor } from './leaderboard.js';
+import { createRedisConnection } from '../db/redis.js';
+
+interface SocketData {
+  session: SessionClaims;
+  lastNearbyAt: number;
+  lastNearby: NearbyResult | null;
+}
+
+type GameServer = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+let io: GameServer | null = null;
+
+const teamRoom = (teamId: string) => `team:${teamId}`;
+const EMPTY_NEARBY: NearbyResult = { target: null, distanceMeters: null };
+
+/**
+ * Socket.IO for live updates and nearby checks.
+ *  - Clients connect with `auth: { token }` and join their team's room.
+ *  - `nearby:check` answers which object the player stands at (Redis + math, no Postgres).
+ *  - Set SOCKET_REDIS_ADAPTER=true when running several Node processes (e.g. PM2 cluster)
+ *    so rooms and broadcasts span all of them.
+ */
+export function initRealtime(server: http.Server, clientOrigin: string): void {
+  io = new Server(server, {
+    cors: { origin: clientOrigin, credentials: true },
+    transports: ['websocket'], // skip HTTP long-polling: fewer requests per player
+    pingInterval: 25_000,
+    pingTimeout: 20_000,
+    maxHttpBufferSize: 10_000, // clients only send tiny payloads
+  });
+
+  if (process.env.SOCKET_REDIS_ADAPTER === 'true') {
+    io.adapter(createAdapter(createRedisConnection(), createRedisConnection()));
+    console.log('[Realtime] Using Redis adapter (multi-process mode).');
+  }
+
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    const session = typeof token === 'string' ? verifySession(token) : null;
+    if (!session) return next(new Error('unauthorized'));
+    socket.data.session = session;
+    socket.data.lastNearbyAt = 0;
+    socket.data.lastNearby = null;
+    next();
+  });
+
+  io.on('connection', async (socket) => {
+    const { teamId } = socket.data.session;
+    socket.join(teamRoom(teamId));
+
+    socket.on('nearby:check', async (payload, ack) => {
+      if (typeof ack !== 'function') return;
+      const lat = Number(payload?.latitude);
+      const lon = Number(payload?.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return ack(EMPTY_NEARBY);
+
+      // Per-connection throttle: a misbehaving client can't flood the server
+      const now = Date.now();
+      if (now - socket.data.lastNearbyAt < GAME_CONSTANTS.LIVE.NEARBY_MIN_INTERVAL_MS) {
+        return ack(socket.data.lastNearby ?? EMPTY_NEARBY);
+      }
+      socket.data.lastNearbyAt = now;
+
+      try {
+        const result = await findNearby(teamId, lat, lon);
+        socket.data.lastNearby = result;
+        ack(result);
+      } catch {
+        ack(socket.data.lastNearby ?? EMPTY_NEARBY);
+      }
+    });
+
+    // Send fresh state on (re)connect so a phone that slept catches up.
+    try {
+      const state = await teamService.getTeamState(teamId);
+      if (state) socket.emit('team:state', state);
+      const { snapshot, self } = await getLeaderboardFor(teamId);
+      socket.emit('leaderboard:update', snapshot);
+      socket.emit('leaderboard:rank', self);
+    } catch (err) {
+      console.error('[Realtime] Initial sync failed:', (err as Error).message);
+    }
+  });
+
+  startLeaderboardBroadcaster(io as unknown as Server);
+  console.log('[Realtime] Socket.IO ready.');
+}
+
+/** Pushes a team's new state to all its connected members. */
+export function emitTeamState(state: TeamState): void {
+  io?.to(teamRoom(state.team.id)).emit('team:state', state);
+}
+
+/** Connected sockets on this process (for health/load monitoring). */
+export function connectionCount(): number {
+  return io?.engine.clientsCount ?? 0;
+}

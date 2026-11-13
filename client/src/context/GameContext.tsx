@@ -1,31 +1,32 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
 import {
+  GAME_CONSTANTS,
   HeistTarget,
   Team,
   TeamClue,
+  ClueHint,
+  TeamState,
+  TeamMember,
   LeaderboardEntry,
   SecurityScanEvent,
-  ActivePowerUp,
-  applyCollectionToClues,
-  ensureStartingClue,
 } from '@mirage/shared';
-import { calculateDistanceMeters } from '../utils/useGeolocation';
 import {
   loginWithGoogle,
   devLogin,
+  getSessionToken,
   setSessionToken,
+  getTeamStatus,
+  collectTarget as apiCollectTarget,
+  fetchLeaderboard,
+  fetchAllTargets,
+  fetchAuthConfig,
+  SessionExpiredError,
   LoginResult,
   Player,
 } from '../services/api';
-import {
-  MOCK_TARGETS,
-  MOCK_SECURITY_SCAN,
-  getTargetById,
-  verifyAnswer,
-  generateLeaderboard,
-  getMockTeamByPin,
-  MOCK_TEAMS,
-} from '../mockData';
+import { connectSocket, GameSocket } from '../services/socket';
+import { useGeolocation, GeoPosition, calculateDistanceMeters } from '../utils/useGeolocation';
+import { MOCK_SECURITY_SCAN } from '../mockData';
 
 // ── Collection history item ──────────────────────────────────────────
 export interface CollectionRecord {
@@ -42,7 +43,10 @@ export interface CollectionRecord {
 // ── Clue with its resolved target ────────────────────────────────────
 export interface ClueView {
   clue: TeamClue;
-  target: HeistTarget;
+  /** The only thing revealed before the object is found: its hint (plus rarity/points/name). */
+  hint: ClueHint;
+  /** The object itself, known only once the team has collected it. */
+  found: HeistTarget | null;
   /** 1-based order in which the team received this clue. */
   number: number;
   /** Object whose collection unlocked this clue (null for the starting clue). */
@@ -55,8 +59,8 @@ export interface CollectAttemptResult {
   points?: number;
   /** The object was the target of one of the team's active clues. */
   clueCompleted?: boolean;
-  /** Target of the clue issued by this collection, if any. */
-  newClueTarget?: HeistTarget | null;
+  /** Hint of the clue issued by this collection, if any. */
+  newClue?: ClueHint | null;
   /** No new clue was issued because the team already holds the maximum. */
   slotsFull?: boolean;
 }
@@ -66,44 +70,47 @@ interface GameContextType {
   // Auth
   team: Team | null;
   player: Player | null;
+  members: TeamMember[];
+  /** True while restoring a saved session on page load. */
+  restoringSession: boolean;
   /** Google sign-in: resolves to null on success, or a player-facing error message. */
   signInWithGoogle: (credential: string) => Promise<string | null>;
   /** Server PIN login for local testing (server needs ALLOW_DEV_LOGIN=true). */
   signInDev: (pin: string, customName?: string) => Promise<string | null>;
-  /** Offline demo login against mock teams (no server). */
-  login: (pin: string, customName?: string) => boolean;
   logout: () => void;
 
   // Game state
   gameStartedAt: number;
   gameDurationMs: number;
-  allTargets: HeistTarget[];
+  totalTargets: number;
+  /** Top of the leaderboard, plus the player's own team appended if it is outside the top. */
   leaderboard: LeaderboardEntry[];
+  myRank: number | null;
+  totalTeams: number;
   securityScan: SecurityScanEvent;
   notifications: GameNotification[];
 
   // Clue state
   clues: ClueView[];        // every clue, in the order received
   activeClues: ClueView[];  // clues whose object is not collected yet
-  revealedHintIds: string[];
-  revealHint: (targetId: string) => void;
 
-  // Collection (any uncollected object can be collected, clued or not)
+  // Location & collection (any uncollected object can be collected, clued or not)
+  geo: GeoPosition;
+  /** Uncollected object whose geofence the player is inside (from the server), or the simulated one. */
+  nearbyTarget: HeistTarget | null;
   collectionHistory: CollectionRecord[];
-  findNearbyTarget: (latitude: number, longitude: number) => HeistTarget | null;
-  collectTarget: (targetId: string, answer: string) => CollectAttemptResult;
+  collectTarget: (targetId: string, answer: string) => Promise<CollectAttemptResult>;
 
-  // Security scan
+  // Security scan (still local demo; server version comes with timed events)
   completeSecurityScan: () => void;
-  toggleSecurityScanDemo: () => void;
   triggerSecurityScanAlert: (locationName?: string, windowMinutes?: number) => void;
 
-  // Geofence simulation: id of the object to pretend the team is standing at
-  simulatedTargetId: string | null;
-  setSimulatedTargetId: (id: string | null) => void;
+  // Test mode (server ALLOW_DEV_LOGIN=true only): pretend to stand at an object
+  devTargets: HeistTarget[];
+  simulatedTarget: HeistTarget | null;
+  setSimulatedTarget: (target: HeistTarget | null) => void;
 
   // Notifications
-  addNotification: (n: Omit<GameNotification, 'id' | 'timestamp'>) => void;
   dismissNotification: (id: string) => void;
   clearAllNotifications: () => void;
 
@@ -113,7 +120,6 @@ interface GameContextType {
   closeNotificationPanel: () => void;
 
   // AR
-  arOpen: boolean;
   arTarget: HeistTarget | null;
   openAR: (target: HeistTarget) => void;
   closeAR: () => void;
@@ -136,44 +142,49 @@ export function useGame(): GameContextType {
   return ctx;
 }
 
+const STATE_KEY = 'mirage_team_state_v4';
+const PLAYER_KEY = 'mirage_player_v1';
+const { NEARBY_MOVE_METERS, NEARBY_MAX_AGE_MS } = GAME_CONSTANTS.LIVE;
+
+function readJson<T>(key: string): T | null {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable (private mode)
+  }
+}
+
 // ── Provider ─────────────────────────────────────────────────────────
 export function GameProvider({ children }: { children: ReactNode }) {
-  // All teams for leaderboard
-  const [allTeamsList, setAllTeamsList] = useState<Team[]>(() => {
-    const saved = localStorage.getItem('mirage_teams_v3');
-    return saved ? JSON.parse(saved) : Object.values(MOCK_TEAMS);
-  });
+  // Server-owned team state. Cached locally only so the app paints instantly on reload;
+  // it is refreshed from the server straight away and kept live over the socket.
+  const [teamState, setTeamState] = useState<TeamState | null>(() =>
+    getSessionToken() ? readJson<TeamState>(STATE_KEY) : null
+  );
+  const [player, setPlayer] = useState<Player | null>(() => readJson<Player>(PLAYER_KEY));
+  const [restoringSession, setRestoringSession] = useState(() => !!getSessionToken());
+  const [leaderboardTop, setLeaderboardTop] = useState<LeaderboardEntry[]>([]);
+  const [totalTeams, setTotalTeams] = useState(0);
+  const [myEntry, setMyEntry] = useState<LeaderboardEntry | null>(null);
 
-  // Active team
-  const [team, setTeam] = useState<Team | null>(() => {
-    const saved = localStorage.getItem('mirage_active_team_v3');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const team = teamState?.team ?? null;
+  const teamId = team?.id ?? null;
 
-  // Signed-in player (Google identity)
-  const [player, setPlayer] = useState<Player | null>(() => {
-    try {
-      const saved = localStorage.getItem('mirage_player_v1');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  // Game timing: 150 minutes from "now" for demo
-  const [gameStartedAt] = useState(() => Date.now() - 25 * 60 * 1000); // 25 min in
+  // Game timing (demo until the server game clock exists)
+  const [gameStartedAt] = useState(() => Date.now() - 25 * 60 * 1000);
   const gameDurationMs = 150 * 60 * 1000;
 
-  // Hints revealed per clue (by target id)
-  const [revealedHintIds, setRevealedHintIds] = useState<string[]>([]);
-
-  // Collection history
-  const [collectionHistory, setCollectionHistory] = useState<CollectionRecord[]>(() => {
-    const saved = localStorage.getItem('mirage_collections_v3');
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  // Security scan
+  // Security scan (local demo)
   const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(MOCK_SECURITY_SCAN);
 
   // Notifications
@@ -182,330 +193,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
       id: 'notif_welcome',
       type: 'info',
       title: 'ORACLE LINK ESTABLISHED',
-      message: 'All 49 campus objectives are live. Follow clues and scan artifacts in AR.',
-      timestamp: Date.now() - 600000,
-    },
-    {
-      id: 'notif_powerup_info',
-      type: 'powerup',
-      title: 'POWER-UP PROTOCOL READY',
-      message: 'Periodic 2X Double Loot cycles will broadcast across campus channels.',
-      timestamp: Date.now() - 300000,
+      message: 'Campus objectives are live. Follow clues and scan artifacts in AR.',
+      timestamp: Date.now(),
     },
   ]);
 
-  // Geofence sim
-  const [simulatedTargetId, setSimulatedTargetId] = useState<string | null>(null);
+  // Location & nearby detection
+  const geo = useGeolocation(!!teamId);
+  const [serverNearby, setServerNearby] = useState<HeistTarget | null>(null);
+
+  // Test mode
+  const [devTargets, setDevTargets] = useState<HeistTarget[]>([]);
+  const [simulatedTarget, setSimulatedTarget] = useState<HeistTarget | null>(null);
 
   // AR & Panel states
   const [arTarget, setArTarget] = useState<HeistTarget | null>(null);
-  const arOpen = arTarget !== null;
   const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
-
-  // Derived
-  const leaderboard = generateLeaderboard(allTeamsList);
-  const allTargets = MOCK_TARGETS;
-
-  // Clues resolved to their targets
-  const clues: ClueView[] = (team?.clues || []).flatMap((clue, idx) => {
-    const target = getTargetById(clue.targetId);
-    if (!target) return [];
-    return [{
-      clue,
-      target,
-      number: idx + 1,
-      source: clue.sourceTargetId ? getTargetById(clue.sourceTargetId) : null,
-    }];
-  });
-  const activeClues = clues.filter((c) => c.clue.status === 'active');
-
-  // Persist
-  useEffect(() => {
-    localStorage.setItem('mirage_teams_v3', JSON.stringify(allTeamsList));
-  }, [allTeamsList]);
-
-  useEffect(() => {
-    if (team) {
-      localStorage.setItem('mirage_active_team_v3', JSON.stringify(team));
-    } else {
-      localStorage.removeItem('mirage_active_team_v3');
-    }
-  }, [team]);
-
-  useEffect(() => {
-    localStorage.setItem('mirage_collections_v3', JSON.stringify(collectionHistory));
-  }, [collectionHistory]);
-
-  // ── Enter the game as a team ───────────────────────────────────────
-  const enterTeam = useCallback((entered: Team) => {
-    let chosenTeam = entered;
-
-    // First entry: hand out the starting clue (the server already does this for real logins)
-    const startingClues = ensureStartingClue(
-      chosenTeam.clues || [],
-      MOCK_TARGETS,
-      chosenTeam.collectedTargetIds || []
-    );
-    if (startingClues !== chosenTeam.clues) {
-      chosenTeam = { ...chosenTeam, clues: startingClues };
-    }
-
-    const finalTeam = chosenTeam;
-    setAllTeamsList((prev) =>
-      prev.some((t) => t.id === finalTeam.id)
-        ? prev.map((t) => (t.id === finalTeam.id ? finalTeam : t))
-        : [...prev, finalTeam]
-    );
-    setTeam(finalTeam);
-    setRevealedHintIds([]);
-
-    // Rebuild collection history from existing collected IDs
-    const existingCollections: CollectionRecord[] = (finalTeam.collectedTargetIds || []).map((id) => {
-      const t = getTargetById(id);
-      return {
-        targetId: id,
-        targetName: t?.location || '',
-        modelName: t?.model?.name || '',
-        modelPath: t?.model?.path || '',
-        rarity: (t?.rarity || 'common') as 'common' | 'uncommon' | 'rare',
-        points: t?.points || 0,
-        collectedAt: Date.now() - Math.random() * 3600000,
-        clueText: t?.question || '',
-      };
-    });
-    setCollectionHistory(existingCollections);
-  }, []);
-
-  const enterFromServer = useCallback((result: LoginResult) => {
-    setPlayer(result.player);
-    try {
-      localStorage.setItem('mirage_player_v1', JSON.stringify(result.player));
-    } catch {
-      // storage unavailable
-    }
-    enterTeam({
-      ...result.team,
-      clues: result.team.clues || [],
-      collectedTargetIds: result.team.collectedTargetIds || [],
-    });
-  }, [enterTeam]);
-
-  // ── Google sign-in ─────────────────────────────────────────────────
-  const signInWithGoogle = useCallback(async (credential: string): Promise<string | null> => {
-    try {
-      enterFromServer(await loginWithGoogle(credential));
-      return null;
-    } catch (err) {
-      return (err as Error).message || 'Sign-in failed. Please try again.';
-    }
-  }, [enterFromServer]);
-
-  const signInDev = useCallback(async (pin: string, customName?: string): Promise<string | null> => {
-    try {
-      enterFromServer(await devLogin(pin.trim(), customName?.trim() || undefined));
-      return null;
-    } catch (err) {
-      return (err as Error).message || 'Login failed.';
-    }
-  }, [enterFromServer]);
-
-  // ── Offline demo login (mock teams, no server) ─────────────────────
-  const login = useCallback((pin: string, customName?: string): boolean => {
-    const norm = pin.trim().toUpperCase();
-    if (!norm) return false;
-
-    const existing = allTeamsList.find((t) => t.code.toUpperCase() === norm);
-    const chosenTeam: Team | null = existing ? { ...existing } : getMockTeamByPin(norm);
-    if (!chosenTeam) return false;
-    if (customName?.trim()) chosenTeam.name = customName.trim();
-
-    enterTeam(chosenTeam);
-    return true;
-  }, [allTeamsList, enterTeam]);
-
-  // ── Logout ─────────────────────────────────────────────────────────
-  const logout = useCallback(() => {
-    setSessionToken(null);
-    setPlayer(null);
-    try {
-      localStorage.removeItem('mirage_player_v1');
-    } catch {
-      // storage unavailable
-    }
-    setTeam(null);
-    setRevealedHintIds([]);
-    setSimulatedTargetId(null);
-    setArTarget(null);
-    setIsNotificationPanelOpen(false);
-    setCollectionHistory([]);
-  }, []);
-
-  // ── Reveal hint ────────────────────────────────────────────────────
-  const revealHint = useCallback((targetId: string) => {
-    setRevealedHintIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
-  }, []);
-
-  // ── Nearby detection ───────────────────────────────────────────────
-  // Closest object the team has not collected whose geofence contains the
-  // player, clued or not, so objects found on the way can be collected too.
-  const findNearbyTarget = useCallback((latitude: number, longitude: number): HeistTarget | null => {
-    if (!team) return null;
-    let nearest: HeistTarget | null = null;
-    let nearestDistance = Infinity;
-    for (const t of MOCK_TARGETS) {
-      if (team.collectedTargetIds.includes(t.id)) continue;
-      const d = calculateDistanceMeters(latitude, longitude, t.latitude, t.longitude);
-      if (d <= t.radiusMeters && d < nearestDistance) {
-        nearest = t;
-        nearestDistance = d;
-      }
-    }
-    return nearest;
-  }, [team]);
-
-  // ── Collect ────────────────────────────────────────────────────────
-  const collectTarget = useCallback((targetId: string, answer: string): CollectAttemptResult => {
-    const target = getTargetById(targetId);
-    if (!team || !target) {
-      return { success: false, message: 'No object detected.' };
-    }
-    if (team.collectedTargetIds.includes(target.id)) {
-      return { success: false, message: 'Your team has already secured this object.' };
-    }
-
-    const isCorrect = verifyAnswer(target, answer);
-    if (!isCorrect) {
-      return { success: false, message: 'Incorrect answer. Inspect the question and try again.' };
-    }
-
-    const multiplier = team.activePowerUp?.type === 'DOUBLE_LOOT' ? 2 : 1;
-    const pointsEarned = target.points * multiplier;
-    const outcome = applyCollectionToClues(team.clues || [], team.collectedTargetIds, target.id, MOCK_TARGETS);
-    const newClueTarget = outcome.newClue ? getTargetById(outcome.newClue.targetId) : null;
-
-    const updatedTeam: Team = {
-      ...team,
-      score: team.score + pointsEarned,
-      collectedTargetIds: [...team.collectedTargetIds, target.id],
-      clues: outcome.clues,
-    };
-
-    setCollectionHistory((prev) => [
-      ...prev,
-      {
-        targetId: target.id,
-        targetName: target.location,
-        modelName: target.model?.name || '',
-        modelPath: target.model?.path || '',
-        rarity: target.rarity,
-        points: pointsEarned,
-        collectedAt: Date.now(),
-        clueText: target.question,
-      },
-    ]);
-
-    setTeam(updatedTeam);
-    setAllTeamsList((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
-    setSimulatedTargetId(null);
-
-    const now = Date.now();
-    const newNotifs: GameNotification[] = [];
-    if (newClueTarget) {
-      newNotifs.push({
-        id: `notif_${now}_clue`,
-        type: 'info',
-        title: 'New Clue Unlocked',
-        message: `${target.model?.name} revealed a lead to another object. Check your Clues.`,
-        timestamp: now,
-      });
-    } else if (outcome.slotsFull) {
-      newNotifs.push({
-        id: `notif_${now}_full`,
-        type: 'warning',
-        title: 'Clue Slots Full',
-        message: 'You already hold 3 active clues. Solve one to unlock new leads.',
-        timestamp: now,
-      });
-    }
-    newNotifs.push({
-      id: `notif_${now}`,
-      type: 'success',
-      title: outcome.clueCompleted ? 'Clue Solved!' : 'Bonus Find!',
-      message: `${target.model?.name} collected. +${pointsEarned} points!`,
-      timestamp: now,
-      duration: 5000,
-    });
-    setNotifications((prev) => [...newNotifs, ...prev]);
-
-    return {
-      success: true,
-      message: `Correct! ${target.model?.name} secured.`,
-      points: pointsEarned,
-      clueCompleted: outcome.clueCompleted,
-      newClueTarget,
-      slotsFull: outcome.slotsFull,
-    };
-  }, [team]);
-
-  // ── Security scan ──────────────────────────────────────────────────
-  const completeSecurityScan = useCallback(() => {
-    if (!team) return;
-    const updatedTeam = { ...team, securityScanCleared: true };
-    setTeam(updatedTeam);
-    setAllTeamsList((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
-    setSecurityScan((prev) => ({
-      ...prev,
-      clearedTeamIds: [...prev.clearedTeamIds, team.id],
-    }));
-
-    const notif: GameNotification = {
-      id: `notif_${Date.now()}`,
-      type: 'success',
-      title: 'Scan Cleared',
-      message: 'Security checkpoint verified successfully. Penalty averted.',
-      timestamp: Date.now(),
-      duration: 5000,
-    };
-    setNotifications((prev) => [notif, ...prev]);
-  }, [team]);
-
-  const toggleSecurityScanDemo = useCallback(() => {
-    setSecurityScan((prev) => ({ ...prev, active: !prev.active }));
-  }, []);
-
-  const triggerSecurityScanAlert = useCallback((locationName?: string, windowMinutes: number = 5) => {
-    const loc = locationName || 'Center of Science (COS)';
-    const deadline = Date.now() + windowMinutes * 60 * 1000;
-
-    setSecurityScan({
-      id: `scan_${Date.now()}`,
-      active: true,
-      designatedLocationName: loc,
-      latitude: 30.3544,
-      longitude: 76.3680,
-      radiusMeters: 30,
-      startedAt: Date.now(),
-      deadline: deadline,
-      reportingWindowMinutes: windowMinutes,
-      penaltyPoints: 100,
-      clearedTeamIds: [],
-    });
-
-    if (team) {
-      const updatedTeam = { ...team, securityScanCleared: false };
-      setTeam(updatedTeam);
-      setAllTeamsList((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)));
-    }
-
-    const notif: GameNotification = {
-      id: `notif_security_${Date.now()}`,
-      type: 'security',
-      title: '🚨 SECURITY SCAN REQUIRED',
-      message: `Mid-game muster initiated! Report to ${loc} within ${windowMinutes} minutes or face -100 PTS.`,
-      timestamp: Date.now(),
-    };
-    setNotifications((prev) => [notif, ...prev]);
-  }, [team]);
 
   // ── Notifications ──────────────────────────────────────────────────
   const addNotification = useCallback((n: Omit<GameNotification, 'id' | 'timestamp'>) => {
@@ -531,6 +234,344 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setNotifications([]);
   }, []);
 
+  // ── Applying server state ──────────────────────────────────────────
+  // Collections this phone made itself, so a teammate notification isn't shown for them.
+  const ownCollectionsRef = useRef<Set<string>>(new Set());
+  const knownCollectionsRef = useRef<Set<string> | null>(null);
+
+  const applyState = useCallback((state: TeamState) => {
+    // Announce objects a teammate collected since the last update
+    const known = knownCollectionsRef.current;
+    if (known) {
+      for (const c of state.collections) {
+        if (!known.has(c.targetId) && !ownCollectionsRef.current.has(c.targetId)) {
+          addNotification({
+            type: 'success',
+            title: 'Teammate Secured an Object',
+            message: `${c.target.model?.name} collected. +${c.points} points for the team!`,
+            duration: 6000,
+          });
+        }
+      }
+    }
+    knownCollectionsRef.current = new Set(state.collections.map((c) => c.targetId));
+
+    setTeamState(state);
+    writeJson(STATE_KEY, state);
+  }, [addNotification]);
+
+  // ── Session lifecycle ──────────────────────────────────────────────
+  const logout = useCallback(() => {
+    setSessionToken(null);
+    writeJson(STATE_KEY, null);
+    writeJson(PLAYER_KEY, null);
+    setTeamState(null);
+    setPlayer(null);
+    setLeaderboardTop([]);
+    setTotalTeams(0);
+    setMyEntry(null);
+    setSimulatedTarget(null);
+    setServerNearby(null);
+    setArTarget(null);
+    setIsNotificationPanelOpen(false);
+    knownCollectionsRef.current = null;
+    ownCollectionsRef.current = new Set();
+  }, []);
+
+  const enterFromServer = useCallback((result: LoginResult) => {
+    setPlayer(result.player);
+    writeJson(PLAYER_KEY, result.player);
+    knownCollectionsRef.current = null; // don't announce existing collections as new
+    applyState(result.state);
+  }, [applyState]);
+
+  // Restore a saved session on load
+  useEffect(() => {
+    if (!getSessionToken()) {
+      writeJson(STATE_KEY, null);
+      return;
+    }
+    getTeamStatus()
+      .then((state) => {
+        knownCollectionsRef.current = null;
+        applyState(state);
+      })
+      .catch((err) => {
+        if (err instanceof SessionExpiredError) logout();
+        // Network errors: keep the cached state; the socket will resync when back online.
+      })
+      .finally(() => setRestoringSession(false));
+  }, [applyState, logout]);
+
+  // ── Live updates (Socket.IO) ───────────────────────────────────────
+  const socketRef = useRef<GameSocket | null>(null);
+  const [socketConnected, setSocketConnected] = useState(false);
+
+  useEffect(() => {
+    const token = getSessionToken();
+    if (!teamId || !token) return;
+
+    const socket = connectSocket(token);
+    socketRef.current = socket;
+    socket.on('connect', () => setSocketConnected(true));
+    socket.on('disconnect', () => setSocketConnected(false));
+    socket.on('team:state', (state) => {
+      if (state.team.id === teamId) applyState(state);
+    });
+    socket.on('leaderboard:update', (snapshot) => {
+      setLeaderboardTop(snapshot.top);
+      setTotalTeams(snapshot.totalTeams);
+    });
+    socket.on('leaderboard:rank', setMyEntry);
+    socket.on('connect_error', (err) => {
+      if (err.message === 'unauthorized') logout();
+    });
+
+    fetchLeaderboard()
+      .then((l) => {
+        if (l.top.length) setLeaderboardTop(l.top);
+        if (l.totalTeams) setTotalTeams(l.totalTeams);
+        if (l.self) setMyEntry(l.self);
+      })
+      .catch(() => {});
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [teamId, applyState, logout]);
+
+  // Test mode is available only when the server enables dev tools
+  useEffect(() => {
+    if (!teamId) return;
+    fetchAuthConfig()
+      .then((cfg) => (cfg.devLogin ? fetchAllTargets() : []))
+      .then(setDevTargets)
+      .catch(() => setDevTargets([]));
+  }, [teamId]);
+
+  // ── Nearby detection (server decides; object locations stay secret) ──
+  const geoRef = useRef(geo);
+  geoRef.current = geo;
+  const collectedCount = team?.collectedTargetIds.length ?? 0;
+
+  // Ask only when the player has moved NEARBY_MOVE_METERS or NEARBY_MAX_AGE_MS has passed,
+  // and never while the app is in the background. Keeps 2,000 players to a light load.
+  const lastCheckRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
+  const checkInFlight = useRef(false);
+
+  const checkNearby = useCallback((force = false) => {
+    const socket = socketRef.current;
+    const { latitude, longitude } = geoRef.current;
+    if (!socket?.connected || latitude === null || longitude === null) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (checkInFlight.current) return;
+
+    const last = lastCheckRef.current;
+    const now = Date.now();
+    if (
+      !force &&
+      last &&
+      now - last.at < NEARBY_MAX_AGE_MS &&
+      calculateDistanceMeters(last.lat, last.lon, latitude, longitude) < NEARBY_MOVE_METERS
+    ) {
+      return;
+    }
+
+    lastCheckRef.current = { lat: latitude, lon: longitude, at: now };
+    checkInFlight.current = true;
+    socket
+      .timeout(8000)
+      .emit('nearby:check', { latitude, longitude }, (err: Error | null, result) => {
+        checkInFlight.current = false;
+        if (!err) setServerNearby(result.target);
+      });
+  }, []);
+
+  // On every GPS update (the throttle above decides whether to ask)
+  useEffect(() => {
+    checkNearby();
+  }, [geo.latitude, geo.longitude, checkNearby]);
+
+  // Re-check immediately after connecting, after a collection, and when the app returns to the foreground
+  useEffect(() => {
+    if (socketConnected) checkNearby(true);
+  }, [socketConnected, collectedCount, checkNearby]);
+
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && checkNearby(true);
+    document.addEventListener('visibilitychange', onVisible);
+    // Also re-ask periodically while standing still
+    const interval = setInterval(() => checkNearby(), NEARBY_MAX_AGE_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(interval);
+    };
+  }, [checkNearby]);
+
+  const nearbyTarget =
+    simulatedTarget && !team?.collectedTargetIds.includes(simulatedTarget.id) ? simulatedTarget : serverNearby;
+
+  // ── Derived views ──────────────────────────────────────────────────
+  const collectedById = new Map<string, HeistTarget>();
+  teamState?.collections.forEach((c) => collectedById.set(c.targetId, c.target));
+  const hintById = new Map<string, ClueHint>();
+  teamState?.clueHints.forEach((h) => hintById.set(h.targetId, h));
+
+  const clues: ClueView[] = (team?.clues || []).flatMap((clue, idx) => {
+    const hint = hintById.get(clue.targetId);
+    if (!hint) return [];
+    return [{
+      clue,
+      hint,
+      found: collectedById.get(clue.targetId) ?? null,
+      number: idx + 1,
+      source: clue.sourceTargetId ? collectedById.get(clue.sourceTargetId) ?? null : null,
+    }];
+  });
+  const activeClues = clues.filter((c) => c.clue.status === 'active');
+
+  const collectionHistory: CollectionRecord[] = (teamState?.collections || []).map((c) => ({
+    targetId: c.targetId,
+    targetName: c.target.location,
+    modelName: c.target.model?.name || '',
+    modelPath: c.target.model?.path || '',
+    rarity: c.target.rarity,
+    points: c.points,
+    collectedAt: c.collectedAt,
+    clueText: c.target.question,
+  }));
+
+  // ── Google / dev sign-in ───────────────────────────────────────────
+  const signInWithGoogle = useCallback(async (credential: string): Promise<string | null> => {
+    try {
+      enterFromServer(await loginWithGoogle(credential));
+      return null;
+    } catch (err) {
+      return (err as Error).message || 'Sign-in failed. Please try again.';
+    }
+  }, [enterFromServer]);
+
+  const signInDev = useCallback(async (pin: string, customName?: string): Promise<string | null> => {
+    try {
+      enterFromServer(await devLogin(pin.trim(), customName?.trim() || undefined));
+      return null;
+    } catch (err) {
+      return (err as Error).message || 'Login failed.';
+    }
+  }, [enterFromServer]);
+
+  // ── Collect (server validates location + answer) ───────────────────
+  const collectTarget = useCallback(async (targetId: string, answer: string): Promise<CollectAttemptResult> => {
+    if (!team) return { success: false, message: 'Not signed in.' };
+
+    // Real GPS position, or the simulated object's own coordinates in test mode
+    const simulated = simulatedTarget?.id === targetId ? simulatedTarget : null;
+    const { latitude, longitude, accuracy } = geoRef.current;
+    const position = simulated
+      ? { latitude: simulated.latitude, longitude: simulated.longitude, accuracy: undefined }
+      : latitude !== null && longitude !== null
+      ? { latitude, longitude, accuracy: accuracy ?? undefined }
+      : null;
+
+    if (!position) {
+      return { success: false, message: 'Waiting for GPS. Make sure location access is allowed.' };
+    }
+
+    let result;
+    try {
+      ownCollectionsRef.current.add(targetId);
+      result = await apiCollectTarget(targetId, position.latitude, position.longitude, answer, position.accuracy);
+    } catch {
+      ownCollectionsRef.current.delete(targetId);
+      return { success: false, message: 'Network error. Check your connection and try again.' };
+    }
+
+    if (!result.success) {
+      ownCollectionsRef.current.delete(targetId);
+      return { success: false, message: result.message };
+    }
+
+    if (result.state) applyState(result.state);
+    setSimulatedTarget(null);
+    setServerNearby(null);
+
+    const name = result.collectedTarget?.model?.name || 'Object';
+    const points = result.pointsAwarded ?? 0;
+    if (result.newClue) {
+      addNotification({
+        type: 'info',
+        title: 'New Clue Unlocked',
+        message: `${name} revealed a lead to another object. Check your Clues.`,
+      });
+    } else if (result.clueSlotsFull) {
+      addNotification({
+        type: 'warning',
+        title: 'Clue Slots Full',
+        message: 'You already hold 3 active clues. Solve one to unlock new leads.',
+      });
+    }
+    addNotification({
+      type: 'success',
+      title: result.clueCompleted ? 'Clue Solved!' : 'Bonus Find!',
+      message: `${name} collected. +${points} points!`,
+      duration: 5000,
+    });
+
+    return {
+      success: true,
+      message: `Correct! ${name} secured.`,
+      points,
+      clueCompleted: result.clueCompleted,
+      newClue: result.newClue ?? null,
+      slotsFull: result.clueSlotsFull,
+    };
+  }, [team, simulatedTarget, applyState, addNotification]);
+
+  // ── Security scan (local demo) ─────────────────────────────────────
+  const setLocalScanCleared = useCallback((cleared: boolean) => {
+    setTeamState((prev) => (prev ? { ...prev, team: { ...prev.team, securityScanCleared: cleared } } : prev));
+  }, []);
+
+  const completeSecurityScan = useCallback(() => {
+    if (!team) return;
+    setLocalScanCleared(true);
+    setSecurityScan((prev) => ({
+      ...prev,
+      clearedTeamIds: [...prev.clearedTeamIds, team.id],
+    }));
+    addNotification({
+      type: 'success',
+      title: 'Scan Cleared',
+      message: 'Security checkpoint verified successfully. Penalty averted.',
+      duration: 5000,
+    });
+  }, [team, setLocalScanCleared, addNotification]);
+
+  const triggerSecurityScanAlert = useCallback((locationName?: string, windowMinutes: number = 5) => {
+    const loc = locationName || 'Center of Science (COS)';
+    setSecurityScan({
+      id: `scan_${Date.now()}`,
+      active: true,
+      designatedLocationName: loc,
+      latitude: 30.3544,
+      longitude: 76.3680,
+      radiusMeters: 30,
+      startedAt: Date.now(),
+      deadline: Date.now() + windowMinutes * 60 * 1000,
+      reportingWindowMinutes: windowMinutes,
+      penaltyPoints: 100,
+      clearedTeamIds: [],
+    });
+    setLocalScanCleared(false);
+    addNotification({
+      type: 'security',
+      title: '🚨 SECURITY SCAN REQUIRED',
+      message: `Mid-game muster initiated! Report to ${loc} within ${windowMinutes} minutes or face -100 PTS.`,
+    });
+  }, [setLocalScanCleared, addNotification]);
+
   // ── Panel & AR Controls ─────────────────────────────────────────────
   const openAR = useCallback((target: HeistTarget) => setArTarget(target), []);
   const closeAR = useCallback(() => setArTarget(null), []);
@@ -542,35 +583,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
       value={{
         team,
         player,
+        members: teamState?.members || [],
+        restoringSession,
         signInWithGoogle,
         signInDev,
-        login,
         logout,
         gameStartedAt,
         gameDurationMs,
-        allTargets,
-        leaderboard,
+        totalTargets: teamState?.totalTargets ?? 0,
+        leaderboard:
+          myEntry && !leaderboardTop.some((e) => e.teamId === myEntry.teamId)
+            ? [...leaderboardTop, myEntry]
+            : leaderboardTop,
+        myRank: myEntry?.rank ?? null,
+        totalTeams,
         securityScan,
         notifications,
         clues,
         activeClues,
-        revealedHintIds,
-        revealHint,
+        geo,
+        nearbyTarget,
         collectionHistory,
-        findNearbyTarget,
         collectTarget,
         completeSecurityScan,
-        toggleSecurityScanDemo,
         triggerSecurityScanAlert,
-        simulatedTargetId,
-        setSimulatedTargetId,
-        addNotification,
+        devTargets,
+        simulatedTarget,
+        setSimulatedTarget,
         dismissNotification,
         clearAllNotifications,
         isNotificationPanelOpen,
         openNotificationPanel,
         closeNotificationPanel,
-        arOpen,
         arTarget,
         openAR,
         closeAR,

@@ -1,12 +1,7 @@
-import React from 'react';
-import { motion } from 'framer-motion';
 import {
   Trophy,
   Crown,
-  Medal,
   ShieldCheck,
-  Package,
-  TrendingUp,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { PageTransition } from '../components/ui/shared';
@@ -15,7 +10,6 @@ export function LeaderboardPage() {
   const { leaderboard, team } = useGame();
 
   const top3 = leaderboard.slice(0, 3);
-  const remaining = leaderboard.slice(3);
 
   // Podium order: 2nd (left), 1st (center, tallest), 3rd (right)
   const rank1 = top3[0];

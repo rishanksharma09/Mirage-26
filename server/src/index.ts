@@ -2,10 +2,13 @@ import http from 'node:http';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { initPostgres, checkDatabaseConnections } from './db/index.js';
+import { initPostgres, checkDatabaseConnections, connectRedis } from './db/index.js';
 import { authRouter } from './routes/auth.js';
 import { teamRouter } from './routes/teams.js';
 import { objectRouter } from './routes/objects.js';
+import { leaderboardRouter } from './routes/leaderboard.js';
+import { initRealtime, connectionCount } from './services/realtime.js';
+import './services/collectedCache.js'; // warms the Redis cache whenever Redis connects
 
 dotenv.config();
 
@@ -22,6 +25,7 @@ app.use(express.json());
 app.use('/api/auth', authRouter);
 app.use('/api/teams', teamRouter);
 app.use('/api/objects', objectRouter);
+app.use('/api/leaderboard', leaderboardRouter);
 
 // Health check endpoint showing server and database status
 app.get('/api/health', async (_req: Request, res: Response) => {
@@ -30,13 +34,22 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     status: 'ok',
     message: 'MIRAGE: The Heist server is online',
     databases: dbStatus,
+    process: {
+      pid: process.pid,
+      sockets: connectionCount(),
+      memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+      uptimeSeconds: Math.round(process.uptime()),
+    },
     timestamp: new Date().toISOString(),
   });
 });
 
+initRealtime(server, CLIENT_ORIGIN);
+
 server.listen(PORT, async () => {
   console.log(`🎯 MIRAGE Server running on http://localhost:${PORT}`);
   await initPostgres();
+  await connectRedis(); // on 'ready' the collected-object cache is rebuilt from Postgres
 });
 
 export { app, server };

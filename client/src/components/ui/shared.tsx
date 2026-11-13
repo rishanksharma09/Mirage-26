@@ -81,46 +81,6 @@ export function PageTransition({ children }: { children: React.ReactNode }) {
   );
 }
 
-// ── NotificationToast ────────────────────────────────────────────────
-interface ToastProps {
-  type: 'success' | 'warning' | 'info' | 'powerup' | 'security';
-  title: string;
-  message: string;
-  onDismiss?: () => void;
-}
-
-export function NotificationToast({ type, title, message, onDismiss }: ToastProps) {
-  const colors = {
-    success: 'border-emerald-500/30 bg-emerald-500/8',
-    warning: 'border-amber-500/30 bg-amber-500/8',
-    info: 'border-blue-500/30 bg-blue-500/8',
-    powerup: 'border-amber-500/30 bg-amber-500/8',
-    security: 'border-red-500/30 bg-red-500/8',
-  };
-
-  const titleColors = {
-    success: 'text-emerald-400',
-    warning: 'text-amber-400',
-    info: 'text-blue-400',
-    powerup: 'text-amber-400',
-    security: 'text-red-400',
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -20, scale: 0.95 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -20, scale: 0.95 }}
-      className={`glass-strong rounded-xl p-3.5 border ${colors[type]} mx-4 shadow-lg cursor-pointer`}
-      onClick={onDismiss}
-    >
-      <div className={`text-xs font-bold ${titleColors[type]} mb-0.5`}>{title}</div>
-      <div className="text-[11px] text-mirage-textSecondary">{message}</div>
-    </motion.div>
-  );
-}
-
-// ── CountdownTimer ───────────────────────────────────────────────────
 export function formatTime(ms: number): string {
   if (ms <= 0) return '00:00:00';
   const totalSeconds = Math.floor(ms / 1000);

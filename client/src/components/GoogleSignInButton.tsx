@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // Minimal typing for Google Identity Services (https://accounts.google.com/gsi/client)
 declare global {

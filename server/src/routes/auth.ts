@@ -1,16 +1,18 @@
 import { Router, Request, Response } from 'express';
 import {
   AuthError,
+  devToolsEnabled,
   findPortalTeamByEmail,
   getGoogleClientId,
   signSession,
   verifyGoogleCredential,
 } from '../services/authService.js';
 import { teamService } from '../services/teamService.js';
+import { markLeaderboardDirty } from '../services/leaderboard.js';
 
 export const authRouter = Router();
 
-const devLoginEnabled = () => process.env.ALLOW_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+const devLoginEnabled = devToolsEnabled;
 
 // GET /api/auth/config — public settings the login screen needs
 authRouter.get('/config', (_req: Request, res: Response) => {
@@ -28,10 +30,10 @@ authRouter.post('/google', async (req: Request, res: Response) => {
   try {
     const identity = await verifyGoogleCredential(credential);
     const portalTeam = await findPortalTeamByEmail(identity.email);
-    const { team, clueTargets } = await teamService.enterPortalTeam(portalTeam);
+    const state = await teamService.enterPortalTeam(portalTeam);
 
     const token = signSession({
-      teamId: team.id,
+      teamId: state.team.id,
       userId: portalTeam.userId,
       email: identity.email,
       name: identity.name,
@@ -41,9 +43,9 @@ authRouter.post('/google', async (req: Request, res: Response) => {
       success: true,
       token,
       player: { email: identity.email, name: identity.name, picture: identity.picture },
-      team,
-      clueTargets,
+      state,
     });
+    void markLeaderboardDirty(); // a team entering for the first time appears on the board
   } catch (err) {
     if (err instanceof AuthError) {
       res.status(err.status).json({ success: false, error: err.message });
@@ -69,12 +71,9 @@ authRouter.post('/dev-login', async (req: Request, res: Response) => {
 
   try {
     const result = await teamService.login(code, teamName);
-    if (!result) {
-      res.status(401).json({ success: false, error: 'Invalid team code.' });
-      return;
-    }
     const token = signSession({ teamId: result.team.id, userId: 'dev', email: 'dev@localhost', name: 'Dev Player' });
-    res.json({ success: true, token, player: { email: 'dev@localhost', name: 'Dev Player' }, ...result });
+    res.json({ success: true, token, player: { email: 'dev@localhost', name: 'Dev Player' }, state: result });
+    void markLeaderboardDirty();
   } catch (error) {
     console.error('[authRouter] Dev login error:', error);
     res.status(500).json({ success: false, error: 'Internal server error during login.' });

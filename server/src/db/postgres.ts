@@ -12,7 +12,7 @@ const connectionString =
 
 export const pool = new Pool({
   connectionString,
-  max: 20,
+  max: Number(process.env.PG_POOL_MAX) || 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
 });

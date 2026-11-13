@@ -2,7 +2,7 @@ import {
   HeistTarget,
   CollectionResult,
   LeaderboardEntry,
-  Team,
+  TeamState,
 } from '@mirage/shared';
 
 const API_BASE = '/api';
@@ -53,15 +53,13 @@ export interface Player {
   picture?: string;
 }
 
-export interface TeamStatus {
-  team: Team;
-  /** Targets referenced by team.clues (answers stripped by the server). */
-  clueTargets: HeistTarget[];
+export interface LoginResult {
+  player: Player;
+  state: TeamState;
 }
 
-export interface LoginResult extends TeamStatus {
-  player: Player;
-}
+/** Thrown when the session token is missing, invalid or expired. */
+export class SessionExpiredError extends Error {}
 
 async function completeLogin(res: Response): Promise<LoginResult> {
   const data = await res.json().catch(() => ({}));
@@ -69,7 +67,7 @@ async function completeLogin(res: Response): Promise<LoginResult> {
     throw new Error(data.error || 'Sign-in failed. Please try again.');
   }
   setSessionToken(data.token);
-  return { team: data.team, clueTargets: data.clueTargets || [], player: data.player };
+  return { player: data.player, state: data.state };
 }
 
 /** Exchanges a Google ID token for a game session. Throws with a player-facing reason on failure. */
@@ -93,41 +91,36 @@ export async function devLogin(code: string, teamName?: string): Promise<LoginRe
 }
 
 // ── Team & objects (all act for the signed-in team) ──────────────────
-export async function getTeamStatus(): Promise<TeamStatus> {
+export async function getTeamStatus(): Promise<TeamState> {
   const res = await authFetch('/teams/me');
+  if (res.status === 401) throw new SessionExpiredError('Session expired. Please sign in again.');
   const data = await res.json();
   if (!res.ok || !data.success) {
     throw new Error(data.error || 'Failed to fetch team data');
   }
-  return { team: data.team, clueTargets: data.clueTargets || [] };
+  return data.state;
 }
 
 export async function collectTarget(
   targetId: string,
   latitude: number,
   longitude: number,
-  answer: string
+  answer: string,
+  accuracy?: number
 ): Promise<CollectionResult> {
   const res = await authFetch('/objects/collect', {
     method: 'POST',
-    body: JSON.stringify({ targetId, latitude, longitude, answer }),
+    body: JSON.stringify({ targetId, latitude, longitude, answer, accuracy }),
   });
-  const data: CollectionResult = await res.json();
+  if (res.status === 401) return { success: false, message: 'Session expired. Please sign in again.' };
+  const data: CollectionResult = await res.json().catch(() => ({
+    success: false,
+    message: 'Server error. Please try again.',
+  }));
   return data;
 }
 
-/** Closest uncollected object whose geofence contains the player, clued or not. */
-export async function fetchNearbyTarget(
-  latitude: number,
-  longitude: number
-): Promise<{ target: HeistTarget | null; distanceMeters: number | null; hasClue: boolean }> {
-  const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude) });
-  const res = await authFetch(`/objects/nearby?${params}`);
-  const data = await res.json();
-  if (!res.ok || !data.success) return { target: null, distanceMeters: null, hasClue: false };
-  return { target: data.target, distanceMeters: data.distanceMeters, hasClue: data.hasClue };
-}
-
+/** DEV ONLY: every object (server must have ALLOW_DEV_LOGIN=true). Used by test mode. */
 export async function fetchAllTargets(): Promise<HeistTarget[]> {
   const res = await authFetch('/objects');
   const data = await res.json();
@@ -135,20 +128,12 @@ export async function fetchAllTargets(): Promise<HeistTarget[]> {
   return data.targets || data.objects || [];
 }
 
-export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+export async function fetchLeaderboard(): Promise<{
+  top: LeaderboardEntry[];
+  totalTeams: number;
+  self: LeaderboardEntry | null;
+}> {
   const res = await authFetch('/leaderboard');
   const data = await res.json().catch(() => ({}));
-  return data.standings || [];
-}
-
-export async function reportSecurityScan(
-  latitude: number,
-  longitude: number
-): Promise<{ success: boolean; message: string }> {
-  const res = await authFetch('/security/report', {
-    method: 'POST',
-    body: JSON.stringify({ latitude, longitude }),
-  });
-  const data = await res.json();
-  return data;
+  return { top: data.standings || [], totalTeams: data.totalTeams || 0, self: data.self || null };
 }

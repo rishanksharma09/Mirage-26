@@ -1,15 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Home,
   FileText,
   Package,
   Trophy,
   Users,
-  Radio,
-  Sparkles,
-  ChevronRight,
-  Shield,
-  Zap,
 } from 'lucide-react';
 import { GameProvider, useGame } from './context/GameContext';
 import { HomePage } from './pages/HomePage';
@@ -25,7 +20,7 @@ import { fetchAuthConfig, AuthConfig } from './services/api';
 type Tab = 'home' | 'clues' | 'inventory' | 'leaderboard' | 'team';
 
 function LoginScreen() {
-  const { signInWithGoogle, signInDev, login } = useGame();
+  const { signInWithGoogle, signInDev } = useGame();
 
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [configError, setConfigError] = useState(false);
@@ -52,22 +47,14 @@ function LoginScreen() {
     }
   };
 
-  // Server dev login if the server allows it; otherwise offline demo with mock teams (dev builds only)
-  const pinMode: 'server' | 'offline' | null = config?.devLogin
-    ? 'server'
-    : import.meta.env.DEV
-    ? 'offline'
-    : null;
+  // Test teams by PIN, only when the server enables it (ALLOW_DEV_LOGIN=true)
+  const pinMode = !!config?.devLogin;
 
   const handlePin = async (pin: string, name?: string) => {
     if (!pin.trim()) return;
     setLoginError(null);
-    if (pinMode === 'server') {
-      const error = await signInDev(pin, name);
-      if (error) setLoginError(error);
-    } else if (!login(pin, name)) {
-      setLoginError('Invalid access PIN. Try ALPHA1, BRAVO2, CHARLIE3, or DELTA4.');
-    }
+    const error = await signInDev(pin, name);
+    if (error) setLoginError(error);
   };
 
   return (
@@ -128,7 +115,7 @@ function LoginScreen() {
         {pinMode && (
           <div className="space-y-3 pt-3 border-t border-mirage-border/60">
             <span className="block text-[10px] text-mirage-textMuted text-center uppercase">
-              {pinMode === 'server' ? 'Dev login (server test teams)' : 'Offline demo (mock data)'}
+              Dev login (server test teams)
             </span>
             <form
               onSubmit={(e) => {
@@ -178,11 +165,18 @@ function LoginScreen() {
 }
 
 function MainAppShell() {
-  const { team } = useGame();
+  const { team, restoringSession } = useGame();
   const [activeTab, setActiveTab] = useState<Tab>('home');
 
   // --- 1. LOGIN VIEW IF NOT AUTHENTICATED ---
   if (!team) {
+    if (restoringSession) {
+      return (
+        <div className="min-h-screen bg-mirage-bg text-mirage-textMuted flex items-center justify-center text-xs font-mono animate-pulse">
+          Reconnecting…
+        </div>
+      );
+    }
     return <LoginScreen />;
   }
 

@@ -62,6 +62,11 @@ export class AuthError extends Error {
   }
 }
 
+/** PIN login and test tools for local development (never in production). */
+export function devToolsEnabled(): boolean {
+  return process.env.ALLOW_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+}
+
 export function getGoogleClientId(): string | null {
   return process.env.GOOGLE_CLIENT_ID || null;
 }
