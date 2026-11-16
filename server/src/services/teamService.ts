@@ -21,18 +21,24 @@ import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
 import { setCollected } from './collectedCache.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
+import { getGameClock } from './gameClock.js';
 import { getActiveGlobalPowerUp, getGlobalScoreMultiplier } from './globalPowerUp.js';
+import { hotZoneMultiplierFor } from './hotZone.js';
 
 /** Target without its answer: sent only once a player is at the object or has collected it. */
 export function toPublicTarget(target: HeistTarget): HeistTarget {
   return { ...target, answer: '' };
 }
 
-/** What a clue reveals before the object is found: the hint only. */
+/**
+ * What a clue reveals before the object is found: the hint only. Before the game starts
+ * even the hint is withheld, so teams can't head to locations early.
+ */
 function toClueHint(targetId: string): ClueHint | null {
   const t = targetService.getTargetById(targetId);
   if (!t) return null;
-  return { targetId: t.id, hint: t.hint || '', rarity: t.rarity, points: t.points, modelName: t.model?.name || '' };
+  const hidden = getGameClock().status === 'not_started';
+  return { targetId: t.id, hint: hidden ? '' : t.hint || '', rarity: t.rarity, points: t.points, modelName: t.model?.name || '' };
 }
 
 type Queryable = Pick<PoolClient, 'query'>;
@@ -358,6 +364,15 @@ class TeamService {
     const target = targetService.getTargetById(targetId);
     if (!target) return { success: false, message: 'Target does not exist.' };
 
+    // 0. Only while the game is running
+    const clock = getGameClock();
+    if (clock.status !== 'running') {
+      return {
+        success: false,
+        message: clock.status === 'not_started' ? "The game hasn't started yet." : 'The game is over. No more collections.',
+      };
+    }
+
     // 1. GPS quality: a very rough fix could place the player anywhere
     const maxAccuracy = GAME_CONSTANTS.GEOFENCE.MAX_ALLOWABLE_ACCURACY_METERS;
     if (typeof accuracyMeters === 'number' && accuracyMeters > maxAccuracy) {
@@ -404,7 +419,16 @@ class TeamService {
       };
     }
 
-    const points = target.points * (await getGlobalScoreMultiplier());
+    // Bonuses don't stack: the higher of Double Loot and the Hot Zone (if the object is inside it) applies
+    const [globalMultiplier, hot] = await Promise.all([getGlobalScoreMultiplier(), hotZoneMultiplierFor(target)]);
+    const multiplier = Math.max(globalMultiplier, hot.multiplier);
+    const bonus =
+      multiplier <= 1
+        ? undefined
+        : hot.multiplier >= globalMultiplier && hot.zone
+        ? `Hot Zone ×${hot.multiplier}`
+        : `Double Loot ×${globalMultiplier}`;
+    const points = Math.round(target.points * multiplier);
     const allTargets = targetService.getAllTargets();
 
     // 4. Persist: one transaction, team row locked so teammates' collections can't interleave
@@ -452,6 +476,7 @@ class TeamService {
       success: true,
       message: `Correct! Secured ${target.model.name}! +${points} PTS.`,
       pointsAwarded: points,
+      bonus,
       collectedTarget: toPublicTarget(target),
       clueCompleted: outcome.clueCompleted,
       newClue: outcome.newClue ? toClueHint(outcome.newClue.targetId) ?? undefined : undefined,

@@ -106,3 +106,13 @@ CREATE TABLE IF NOT EXISTS score_adjustments (
 
 CREATE INDEX IF NOT EXISTS idx_score_adjustments_team ON score_adjustments(team_id, adjusted_at DESC);
 
+-- Game clock: a single row holding the official start/end of the game.
+CREATE TABLE IF NOT EXISTS game_clock (
+  id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  status TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started', 'running', 'ended')),
+  started_at TIMESTAMP WITH TIME ZONE,
+  ends_at TIMESTAMP WITH TIME ZONE,
+  duration_minutes INT NOT NULL DEFAULT 150,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO game_clock (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

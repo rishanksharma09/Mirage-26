@@ -150,6 +150,8 @@ export interface CollectionResult {
   clueSlotsFull?: boolean;
   /** The team's full state after this collection. */
   state?: TeamState;
+  /** Why points were multiplied, e.g. "Hot Zone ×2" or "Double Loot ×2". */
+  bonus?: string;
 }
 
 export interface LeaderboardEntry {
@@ -177,8 +179,38 @@ export interface NearbyResult {
   distanceMeters: number | null;
 }
 
+// --- Hot Zone (global power-up) ---
+/** An area where objects are worth more for a limited time. */
+export interface HotZone {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  multiplier: number; // e.g. 2 = double points
+  startedAt: number; // Unix ms
+  endsAt: number; // Unix ms
+  /** How many objects lie inside the zone. */
+  objectsInside: number;
+}
+
+// --- Game clock ---
+export type GameStatus = 'not_started' | 'running' | 'ended';
+
+/** The official game clock (server-owned). */
+export interface GameClock {
+  status: GameStatus;
+  startedAt: number | null; // Unix ms
+  endsAt: number | null; // Unix ms
+  durationMinutes: number;
+  /** Server time when this was sent, so phones can correct for their own clock being off. */
+  serverTime: number;
+}
+
 // --- WebSocket Event Signatures ---
 export interface ServerToClientEvents {
+  /** Sent on connect and whenever the game clock changes (start, extend, end, reset). */
+  'game:state': (clock: GameClock) => void;
   /** Top of the leaderboard, sent to everyone at most every few seconds. */
   'leaderboard:update': (snapshot: LeaderboardSnapshot) => void;
   /** The receiving team's own row (rank, score), sent to that team's room. */
@@ -193,6 +225,10 @@ export interface ServerToClientEvents {
   'security:ended': (payload: { scanId: string; penaltyPoints: number }) => void;
   /** Broadcast when an admin activates a timed global power-up. */
   'powerup:activated': (powerUp: ActivePowerUp) => void;
+  /** Sent on connect (if one is active) and to everyone when an admin starts a Hot Zone. */
+  'hotzone:started': (zone: HotZone) => void;
+  /** Broadcast when a Hot Zone ends (time up, ended by an admin, or replaced). */
+  'hotzone:ended': (payload: { id: string }) => void;
 }
 
 export interface ClientToServerEvents {

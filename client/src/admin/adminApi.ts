@@ -1,4 +1,4 @@
-import type { ActivePowerUp, SecurityScanEvent, TeamState } from '@mirage/shared';
+import type { ActivePowerUp, GameClock, HotZone, SecurityScanEvent, TeamState } from '@mirage/shared';
 
 /**
  * Admin API client. The admin token (server ADMIN_TOKEN) is kept in sessionStorage
@@ -47,8 +47,10 @@ export interface AdminScan extends SecurityScanEvent {
 export interface AdminStatus {
   activeScan: AdminScan | null;
   activePowerUp: ActivePowerUp | null;
+  activeHotZone: HotZone | null;
   connectedSockets: number;
   databases: { postgres: boolean; redis: boolean };
+  gameClock: GameClock;
   powerUpFlags: string[];
   serverTime: number;
 }
@@ -116,4 +118,49 @@ export async function startScan(input: StartScanInput): Promise<void> {
 
 export async function activatePowerUp(flag: string, minutes: number): Promise<void> {
   await adminFetch('/powerup', { method: 'POST', body: JSON.stringify({ flag, minutes }) });
+}
+
+// ── Game clock ─────────────────────────────────────────────────────────
+export async function startGame(durationMinutes: number): Promise<GameClock> {
+  return (await adminFetch<{ clock: GameClock }>('/game/start', { method: 'POST', body: JSON.stringify({ durationMinutes }) })).clock;
+}
+
+export async function extendGame(minutes: number): Promise<GameClock> {
+  return (await adminFetch<{ clock: GameClock }>('/game/extend', { method: 'POST', body: JSON.stringify({ minutes }) })).clock;
+}
+
+export async function endGame(): Promise<GameClock> {
+  return (await adminFetch<{ clock: GameClock }>('/game/end', { method: 'POST' })).clock;
+}
+
+export async function resetGame(): Promise<GameClock> {
+  return (await adminFetch<{ clock: GameClock }>('/game/reset', { method: 'POST' })).clock;
+}
+
+// ── Hot Zone ───────────────────────────────────────────────────────────
+export interface HotZonePreview {
+  count: number;
+  objects: { id: string; location: string; rarity: string; points: number }[];
+}
+
+export async function previewHotZone(lat: number, lon: number, radius: number): Promise<HotZonePreview> {
+  const q = new URLSearchParams({ lat: String(lat), lon: String(lon), radius: String(radius) });
+  return adminFetch<HotZonePreview>(`/hotzone/preview?${q}`);
+}
+
+export interface StartHotZoneInput {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  minutes: number;
+  multiplier: number;
+}
+
+export async function startHotZone(input: StartHotZoneInput): Promise<HotZone> {
+  return (await adminFetch<{ zone: HotZone }>('/hotzone', { method: 'POST', body: JSON.stringify(input) })).zone;
+}
+
+export async function endHotZone(): Promise<void> {
+  await adminFetch('/hotzone/end', { method: 'POST' });
 }

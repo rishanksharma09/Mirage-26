@@ -3,6 +3,7 @@ import {
   CollectionResult,
   LeaderboardEntry,
   TeamState,
+  GameClock,
 } from '@mirage/shared';
 
 const API_BASE = '/api';
@@ -126,6 +127,13 @@ export async function fetchAllTargets(): Promise<HeistTarget[]> {
   const data = await res.json();
   if (!res.ok || !data.success) return [];
   return data.targets || data.objects || [];
+}
+
+/** The official game clock (also pushed live over the socket as `game:state`). */
+export async function fetchGameClock(): Promise<GameClock | null> {
+  const res = await authFetch('/game');
+  const data = await res.json().catch(() => ({}));
+  return res.ok && data.success ? data.clock : null;
 }
 
 export async function fetchLeaderboard(): Promise<{

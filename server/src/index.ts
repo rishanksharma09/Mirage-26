@@ -10,6 +10,8 @@ import { leaderboardRouter } from './routes/leaderboard.js';
 import { adminRouter } from './routes/admin.js';
 import { initRealtime, connectionCount } from './services/realtime.js';
 import './services/collectedCache.js'; // warms the Redis cache whenever Redis connects
+import { initGameClock, getGameClock } from './services/gameClock.js';
+import { requireAuth } from './middleware/auth.js';
 
 dotenv.config();
 
@@ -27,6 +29,11 @@ app.use('/api/auth', authRouter);
 app.use('/api/teams', teamRouter);
 app.use('/api/objects', objectRouter);
 app.use('/api/leaderboard', leaderboardRouter);
+
+// GET /api/game — the official game clock (phones also get it live over the socket)
+app.get('/api/game', requireAuth, (_req: Request, res: Response) => {
+  res.json({ success: true, clock: getGameClock() });
+});
 app.use('/api/admin', adminRouter);
 
 // Health check endpoint showing server and database status
@@ -51,6 +58,7 @@ initRealtime(server, CLIENT_ORIGIN);
 server.listen(PORT, async () => {
   console.log(`🎯 MIRAGE Server running on http://localhost:${PORT}`);
   await initPostgres();
+  await initGameClock();
   await connectRedis(); // on 'ready' the collected-object cache is rebuilt from Postgres
 });
 

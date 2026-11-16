@@ -204,7 +204,11 @@ export function ARDiscovery() {
           : result.slotsFull
           ? 'Clue slots full (3 active). Solve a clue to unlock new leads.'
           : 'No further leads available right now.';
-        setSuccess({ title: 'OBJECT COLLECTED!', subtitle: `+${result.points ?? arTarget.points} POINTS`, note: solved + next });
+        setSuccess({
+          title: 'OBJECT COLLECTED!',
+          subtitle: `+${result.points ?? arTarget.points} POINTS${result.bonus ? ` \u00b7 ${result.bonus}` : ''}`,
+          note: solved + next,
+        });
       } else {
         const result = await submitSecurityAnswer(answer);
         setSubmitting(false);

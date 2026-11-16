@@ -9,6 +9,7 @@ import {
   Bell,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import { calculateDistanceMeters } from '../utils/useGeolocation';
 import { RarityBadge, StatCard, formatTime, PageTransition } from '../components/ui/shared';
 
 export function HomePage() {
@@ -23,8 +24,12 @@ export function HomePage() {
     simulateAtSecurityScan,
     setSimulateAtSecurityScan,
     socketConnected,
+    gameStatus,
     gameStartedAt,
+    gameEndsAt,
     gameDurationMs,
+    serverOffsetMs,
+    hotZone,
     myRank,
     totalTeams,
     securityScan,
@@ -36,19 +41,27 @@ export function HomePage() {
     openNotificationPanel,
   } = useGame();
 
-  // Countdown timer calculation
-  const [timeRemaining, setTimeRemaining] = useState<number>(() => {
-    const elapsed = Date.now() - gameStartedAt;
-    return Math.max(0, gameDurationMs - elapsed);
-  });
-
+  // Countdown from the official clock, using server time (corrects a phone clock that is off)
+  const [now, setNow] = useState(() => Date.now() + serverOffsetMs);
   useEffect(() => {
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - gameStartedAt;
-      setTimeRemaining(Math.max(0, gameDurationMs - elapsed));
-    }, 1000);
+    const tick = () => setNow(Date.now() + serverOffsetMs);
+    tick();
+    const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [gameStartedAt, gameDurationMs]);
+  }, [serverOffsetMs]);
+  const timeRemaining = gameStatus === 'running' && gameEndsAt ? Math.max(0, gameEndsAt - now) : 0;
+  const lastMinutes = gameStatus === 'running' && timeRemaining <= 5 * 60_000;
+
+  // Hot Zone: time left, how far the player is, and whether the nearby object is inside it
+  const hotZoneLeft = hotZone ? Math.max(0, hotZone.endsAt - now) : 0;
+  const hotZoneDistance =
+    hotZone && geo.latitude !== null && geo.longitude !== null
+      ? Math.round(calculateDistanceMeters(geo.latitude, geo.longitude, hotZone.latitude, hotZone.longitude))
+      : null;
+  const nearbyInHotZone =
+    !!hotZone &&
+    !!nearbyTarget &&
+    calculateDistanceMeters(hotZone.latitude, hotZone.longitude, nearbyTarget.latitude, nearbyTarget.longitude) <= hotZone.radiusMeters;
 
   if (!team) return null;
 
@@ -102,10 +115,9 @@ export function HomePage() {
     if (offerSecurity) setSimulateAtSecurityScan(true);
   };
 
-  const percentTimeElapsed = Math.min(
-    100,
-    Math.max(0, ((gameDurationMs - timeRemaining) / gameDurationMs) * 100)
-  );
+  const totalMs = gameStartedAt && gameEndsAt ? gameEndsAt - gameStartedAt : gameDurationMs;
+  const percentTimeElapsed =
+    gameStatus === 'ended' ? 100 : gameStatus === 'running' ? Math.min(100, Math.max(0, ((totalMs - timeRemaining) / totalMs) * 100)) : 0;
 
   return (
     <PageTransition>
@@ -165,20 +177,32 @@ export function HomePage() {
         <div className="bg-mirage-surface rounded-2xl p-4 border border-mirage-border shadow-card relative overflow-hidden">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[10px] font-semibold tracking-widest uppercase text-mirage-textMuted flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              GAME ACTIVE
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  gameStatus === 'running' ? (lastMinutes ? 'bg-red-400' : 'bg-emerald-400') + ' animate-pulse' : gameStatus === 'ended' ? 'bg-red-400' : 'bg-amber-400 animate-pulse'
+                }`}
+              />
+              {gameStatus === 'running' ? 'GAME ACTIVE' : gameStatus === 'ended' ? 'GAME OVER' : 'WAITING FOR START'}
             </span>
-            <span className="text-[10px] text-mirage-textMuted">
-              150 MIN HEIST
-            </span>
+            <span className="text-[10px] text-mirage-textMuted">{Math.round(totalMs / 60_000)} MIN HEIST</span>
           </div>
 
           <div className="text-center py-2">
-            <div className="text-4xl font-black font-display tracking-wider text-mirage-text">
-              {formatTime(timeRemaining)}
+            <div
+              className={`text-4xl font-black font-display tracking-wider ${
+                gameStatus === 'ended' ? 'text-red-400' : lastMinutes ? 'text-red-400 animate-pulse' : 'text-mirage-text'
+              }`}
+            >
+              {gameStatus === 'running' ? formatTime(timeRemaining) : gameStatus === 'ended' ? 'GAME OVER' : '--:--'}
             </div>
             <div className="text-[10px] text-mirage-textMuted uppercase tracking-wider mt-0.5">
-              REMAINING OPERATION TIME
+              {gameStatus === 'running'
+                ? lastMinutes
+                  ? 'FINAL MINUTES'
+                  : 'REMAINING OPERATION TIME'
+                : gameStatus === 'ended'
+                ? 'Final standings are on the leaderboard'
+                : 'The organisers will start the heist soon'}
             </div>
           </div>
 
@@ -232,6 +256,30 @@ export function HomePage() {
               <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/30">
                 2X ACTIVE
               </span>
+            </div>
+          )}
+
+          {hotZone && hotZoneLeft > 0 && (
+            <div className="bg-orange-500/10 border border-orange-500/40 rounded-xl p-3 text-xs text-orange-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-bold text-orange-300">
+                  {'\u{1F525}'} HOT ZONE: {hotZone.name}
+                </div>
+                <div className="text-[10px] text-orange-200/80">
+                  Objects here score {'\u00d7'}{hotZone.multiplier} {'\u00b7'}{' '}
+                  {hotZoneDistance === null
+                    ? 'waiting for GPS'
+                    : hotZoneDistance <= hotZone.radiusMeters
+                    ? "you're inside it!"
+                    : `${hotZoneDistance >= 1000 ? (hotZoneDistance / 1000).toFixed(1) + ' km' : hotZoneDistance + ' m'} away`}
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-base font-black font-display text-orange-300">{formatTime(hotZoneLeft)}</div>
+                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-400/20 border border-orange-400/30">
+                  {'\u00d7'}{hotZone.multiplier} ACTIVE
+                </span>
+              </div>
             </div>
           )}
 
@@ -294,7 +342,7 @@ export function HomePage() {
 
         {/* 5. NEARBY OBJECT DETECTION (Prominent Animated Card) */}
         <AnimatePresence>
-          {nearbyTarget && (
+          {nearbyTarget && gameStatus === 'running' && (
             <motion.div
               initial={{ opacity: 0, y: 16, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -315,7 +363,14 @@ export function HomePage() {
                     {isBonusFind ? 'BONUS OBJECT DETECTED' : 'OBJECT DETECTED NEARBY'}
                   </span>
                 </div>
-                <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />
+                <div className="flex items-center gap-1.5">
+                  {nearbyInHotZone && hotZone && (
+                    <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-500/40 text-orange-300">
+                      {'\u{1F525}'} {'\u00d7'}{hotZone.multiplier}
+                    </span>
+                  )}
+                  <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />
+                </div>
               </div>
 
               <div className="space-y-1 mb-4">

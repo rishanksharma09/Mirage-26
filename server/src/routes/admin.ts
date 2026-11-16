@@ -21,6 +21,9 @@ import {
 import { teamService } from '../services/teamService.js';
 import { markLeaderboardDirty } from '../services/leaderboard.js';
 import { checkDatabaseConnections } from '../db/index.js';
+import { getGameClock, startGame, extendGame, endGame, resetGame, GameClockError } from '../services/gameClock.js';
+import { startHotZone, endHotZone, getActiveHotZone, objectsInside } from '../services/hotZone.js';
+import { GameClock } from '@mirage/shared';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -36,17 +39,20 @@ function teamIdFromRequest(req: Request): string {
  */
 adminRouter.get('/status', async (_req: Request, res: Response) => {
   try {
-    const [activeScan, activePowerUp, databases] = await Promise.all([
+    const [activeScan, activePowerUp, activeHotZone, databases] = await Promise.all([
       getActiveSecurityScan(),
       getActiveGlobalPowerUp(),
+      getActiveHotZone(),
       checkDatabaseConnections(),
     ]);
     res.json({
       success: true,
       activeScan,
       activePowerUp,
+      activeHotZone,
       connectedSockets: connectionCount(),
       databases,
+      gameClock: getGameClock(),
       powerUpFlags: GLOBAL_POWER_UP_FLAGS,
       serverTime: Date.now(),
     });
@@ -210,5 +216,120 @@ adminRouter.post('/powerup', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('[adminRouter] Power-up activation error:', error);
     res.status(503).json({ success: false, error: 'Could not activate power-up. Redis must be available.' });
+  }
+});
+
+// ── Game clock ───────────────────────────────────────────────────────────
+async function clockAction(res: Response, action: () => Promise<GameClock>): Promise<void> {
+  try {
+    res.json({ success: true, clock: await action() });
+  } catch (error) {
+    if (error instanceof GameClockError) {
+      res.status(409).json({ success: false, error: error.message });
+      return;
+    }
+    console.error('[adminRouter] Game clock error:', error);
+    res.status(500).json({ success: false, error: 'Could not update the game clock.' });
+  }
+}
+
+/** POST /api/admin/game/start { durationMinutes: 150 } */
+adminRouter.post('/game/start', async (req: Request, res: Response) => {
+  const minutes = Number(req.body?.durationMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 24 * 60) {
+    res.status(400).json({ success: false, error: 'durationMinutes must be between 1 and 1440.' });
+    return;
+  }
+  await clockAction(res, () => startGame(minutes));
+});
+
+/** POST /api/admin/game/extend { minutes: 10 } (negative to shorten) */
+adminRouter.post('/game/extend', async (req: Request, res: Response) => {
+  const minutes = Number(req.body?.minutes);
+  if (!Number.isFinite(minutes) || minutes === 0 || Math.abs(minutes) > 600) {
+    res.status(400).json({ success: false, error: 'minutes must be a non-zero number (max ±600).' });
+    return;
+  }
+  await clockAction(res, () => extendGame(minutes));
+});
+
+/** POST /api/admin/game/end — end the game now */
+adminRouter.post('/game/end', async (_req: Request, res: Response) => {
+  await clockAction(res, endGame);
+});
+
+/** POST /api/admin/game/reset — back to "not started" (scores are not touched) */
+adminRouter.post('/game/reset', async (_req: Request, res: Response) => {
+  await clockAction(res, resetGame);
+});
+
+// ── Hot Zone ─────────────────────────────────────────────────────────────
+
+/** GET /api/admin/hotzone/preview?lat=&lon=&radius= — objects that would be inside the zone */
+adminRouter.get('/hotzone/preview', (req: Request, res: Response) => {
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  const radius = Number(req.query.radius);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !(radius > 0)) {
+    res.status(400).json({ success: false, error: 'lat, lon and a positive radius are required.' });
+    return;
+  }
+  const inside = objectsInside(lat, lon, radius);
+  res.json({
+    success: true,
+    count: inside.length,
+    objects: inside.map((t) => ({ id: t.id, location: t.location, rarity: t.rarity, points: t.points })),
+  });
+});
+
+/** POST /api/admin/hotzone { name, latitude, longitude, radiusMeters, minutes, multiplier? } */
+adminRouter.post('/hotzone', async (req: Request, res: Response) => {
+  const { name, latitude, longitude, radiusMeters, minutes, multiplier } = req.body || {};
+  const mult = multiplier === undefined ? 2 : Number(multiplier);
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    !Number.isFinite(Number(latitude)) ||
+    !Number.isFinite(Number(longitude)) ||
+    !(Number(radiusMeters) > 0) ||
+    !(Number(minutes) > 0) ||
+    Number(minutes) > 180 ||
+    !(mult > 1) ||
+    mult > 5
+  ) {
+    res.status(400).json({
+      success: false,
+      error: 'name, latitude, longitude, radiusMeters, minutes (1-180) are required; multiplier must be above 1 and at most 5.',
+    });
+    return;
+  }
+  try {
+    const zone = await startHotZone({
+      name,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      radiusMeters: Number(radiusMeters),
+      minutes: Number(minutes),
+      multiplier: mult,
+    });
+    res.json({ success: true, zone });
+  } catch (error) {
+    console.error('[adminRouter] Hot Zone start error:', error);
+    res.status(503).json({ success: false, error: 'Could not start the Hot Zone. Redis must be available.' });
+  }
+});
+
+/** POST /api/admin/hotzone/end — end the active Hot Zone now */
+adminRouter.post('/hotzone/end', async (_req: Request, res: Response) => {
+  try {
+    const ended = await endHotZone();
+    if (!ended) {
+      res.status(404).json({ success: false, error: 'No Hot Zone is running.' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[adminRouter] Hot Zone end error:', error);
+    res.status(500).json({ success: false, error: 'Could not end the Hot Zone.' });
   }
 });

@@ -15,6 +15,8 @@ import { teamService } from './teamService.js';
 import { findNearby } from './nearby.js';
 import { startLeaderboardBroadcaster, getLeaderboardFor } from './leaderboard.js';
 import { createRedisConnection } from '../db/redis.js';
+import { getGameClock, onGameClockChanged } from './gameClock.js';
+import { getActiveHotZone, onHotZoneChanged } from './hotZone.js';
 import {
   answerSecurityScan,
   findNearbySecurityScan,
@@ -112,12 +114,15 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
     });
 
     // Send fresh state on (re)connect so a phone that slept catches up.
+    socket.emit('game:state', getGameClock());
     try {
       const state = await teamService.getTeamState(teamId);
       if (state) socket.emit('team:state', state);
       const { snapshot, self } = await getLeaderboardFor(teamId);
       socket.emit('leaderboard:update', snapshot);
       socket.emit('leaderboard:rank', self);
+      const hotZone = await getActiveHotZone();
+      if (hotZone) socket.emit('hotzone:started', hotZone);
       const activeScan = await getActiveSecurityScan();
       if (activeScan) socket.emit('security:started', toPublicSecurityScan(activeScan));
     } catch (err) {
@@ -126,6 +131,17 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
   });
 
   // When a scan ends: tell everyone it's over, then push new scores to penalised teams.
+  // Hot Zone start / end goes to every phone
+  onHotZoneChanged((event) => {
+    if (event.type === 'started') io?.emit('hotzone:started', event.zone);
+    else io?.emit('hotzone:ended', { id: event.id });
+  });
+
+  // Every phone learns about start / extend / end / reset at once
+  onGameClockChanged((clock) => {
+    io?.emit('game:state', clock);
+  });
+
   onSecurityScanFinalized(async (scan, penalizedTeamIds) => {
     io?.emit('security:ended', { scanId: scan.id, penaltyPoints: scan.penaltyPoints });
     for (let i = 0; i < penalizedTeamIds.length; i += 10) {

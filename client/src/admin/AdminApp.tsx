@@ -11,6 +11,8 @@ import {
   verifyAdminToken,
 } from './adminApi';
 import { ScanPanel } from './ScanPanel';
+import { GameClockPanel } from './GameClockPanel';
+import { HotZonePanel } from './HotZonePanel';
 import { PowerUpPanel } from './PowerUpPanel';
 import { TeamsPanel } from './TeamsPanel';
 import { TeamDetail } from './TeamDetail';
@@ -92,6 +94,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  // serverTime - Date.now(): shows the server's countdown even if this computer's clock is off
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
 
   const handleError = useCallback(
     (err: unknown) => {
@@ -103,7 +107,9 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
 
   const loadStatus = useCallback(async () => {
     try {
-      setStatus(await fetchStatus());
+      const next = await fetchStatus();
+      setStatus(next);
+      setServerOffsetMs(next.serverTime - Date.now());
       setError(null);
       setLastUpdated(Date.now());
     } catch (err) {
@@ -179,16 +185,15 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           />
         </div>
 
+        <GameClockPanel clock={status?.gameClock ?? null} serverOffsetMs={serverOffsetMs} onChanged={refreshAll} />
+
         <div className="grid md:grid-cols-2 gap-4 items-start">
           <ScanPanel activeScan={scan} clearedCount={clearedCount} totalTeams={teams.length} onChanged={refreshAll} />
           <PowerUpPanel activePowerUp={status?.activePowerUp ?? null} flags={status?.powerUpFlags ?? ['2X_SCORE']} onChanged={refreshAll} />
+          <HotZonePanel activeHotZone={status?.activeHotZone ?? null} serverOffsetMs={serverOffsetMs} onChanged={refreshAll} />
         </div>
 
         <TeamsPanel teams={teams} scanActive={!!scan} onSelect={setSelectedTeamId} />
-
-        <p className="text-[10px] text-mirage-textMuted text-center pb-6">
-          The game clock (start/end) is not built yet. Collections are currently accepted at any time.
-        </p>
       </main>
 
       {selectedTeamId && (

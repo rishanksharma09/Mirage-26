@@ -11,6 +11,9 @@ import {
   SecurityScanEvent,
   SecurityNearbyResult,
   ActivePowerUp,
+  GameClock,
+  GameStatus,
+  HotZone,
 } from '@mirage/shared';
 import {
   loginWithGoogle,
@@ -20,6 +23,7 @@ import {
   getTeamStatus,
   collectTarget as apiCollectTarget,
   fetchLeaderboard,
+  fetchGameClock,
   fetchAllTargets,
   fetchAuthConfig,
   SessionExpiredError,
@@ -64,6 +68,8 @@ export interface CollectAttemptResult {
   newClue?: ClueHint | null;
   /** No new clue was issued because the team already holds the maximum. */
   slotsFull?: boolean;
+  /** Why points were multiplied, e.g. "Hot Zone x2". */
+  bonus?: string;
 }
 
 // ── Game Context type ────────────────────────────────────────────────
@@ -81,8 +87,15 @@ interface GameContextType {
   logout: () => void;
 
   // Game state
-  gameStartedAt: number;
+  /** Official game clock from the server. */
+  gameStatus: GameStatus;
+  gameStartedAt: number | null;
+  gameEndsAt: number | null;
   gameDurationMs: number;
+  /** Add to Date.now() to get the server's time (corrects a phone clock that is off). */
+  serverOffsetMs: number;
+  /** Active Hot Zone (objects inside it score extra), or null. */
+  hotZone: HotZone | null;
   totalTargets: number;
   /** Top of the leaderboard, plus the player's own team appended if it is outside the top. */
   leaderboard: LeaderboardEntry[];
@@ -206,9 +219,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
   teamStateRef.current = teamState;
   const teamId = team?.id ?? null;
 
-  // Game timing (demo until the server game clock exists)
-  const [gameStartedAt] = useState(() => Date.now() - 25 * 60 * 1000);
-  const gameDurationMs = 150 * 60 * 1000;
+  // Official game clock (server-owned; pushed over the socket as game:state)
+  const [gameClock, setGameClock] = useState<GameClock | null>(null);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const gameStatusRef = useRef<GameStatus | null>(null);
+  const [hotZone, setHotZone] = useState<HotZone | null>(null);
+  const hotZoneRef = useRef(hotZone);
+  hotZoneRef.current = hotZone;
 
   // Security scan: started/ended by the server; "active" until security:ended or the deadline
   const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(NO_SCAN);
@@ -308,6 +325,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setArTarget(null);
     setSecurityScannerOpen(false);
     setIsNotificationPanelOpen(false);
+    setGameClock(null);
+    setHotZone(null);
+    gameStatusRef.current = null;
+    prevEndsAtRef.current = null;
     knownCollectionsRef.current = null;
     ownCollectionsRef.current = new Set();
   }, []);
@@ -347,6 +368,76 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [securityScan.active, securityScan.id, securityScan.deadline]);
 
+  // ── Game clock ──
+  const prevEndsAtRef = useRef<number | null>(null);
+  const handleGameClock = useCallback(
+    (clock: GameClock) => {
+      setServerOffsetMs(clock.serverTime - Date.now());
+      const prev = gameStatusRef.current;
+      const prevEndsAt = prevEndsAtRef.current;
+      gameStatusRef.current = clock.status;
+      prevEndsAtRef.current = clock.endsAt;
+      setGameClock(clock);
+      if (prev === null) return; // first value after loading: nothing to announce
+
+      if (prev !== 'running' && clock.status === 'running') {
+        addNotification({ type: 'info', title: 'THE HEIST HAS BEGUN', message: 'Your clues are unlocked. Good luck!', duration: 8000 });
+      } else if (prev === 'running' && clock.status === 'ended') {
+        addNotification({ type: 'warning', title: 'GAME OVER', message: 'Time is up. Check the leaderboard for the final standings.' });
+      } else if (prev === 'running' && clock.status === 'running' && prevEndsAt && clock.endsAt && clock.endsAt !== prevEndsAt) {
+        const diff = Math.round((clock.endsAt - prevEndsAt) / 60_000);
+        addNotification({
+          type: 'info',
+          title: diff > 0 ? 'TIME EXTENDED' : 'TIME SHORTENED',
+          message: `The organisers ${diff > 0 ? 'added' : 'removed'} ${Math.abs(diff)} minute${Math.abs(diff) === 1 ? '' : 's'}.`,
+          duration: 6000,
+        });
+      }
+
+      // Clue hints are hidden before the start: refresh the team state when that changes.
+      // Spread over a few seconds so 2,000 phones don't all ask in the same instant.
+      if ((prev === 'not_started') !== (clock.status === 'not_started')) {
+        setTimeout(() => {
+          getTeamStatus().then(applyState).catch(() => {});
+        }, Math.random() * 3000);
+      }
+    },
+    [addNotification, applyState]
+  );
+
+  // 5-minute warning, and ending locally on time even if the "ended" message is missed
+  useEffect(() => {
+    if (gameClock?.status !== 'running' || !gameClock.endsAt) return;
+    const localEndsAt = gameClock.endsAt - serverOffsetMs;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const warnDelay = localEndsAt - 5 * 60_000 - Date.now();
+    if (warnDelay > 0) {
+      timers.push(
+        setTimeout(
+          () => addNotification({ type: 'warning', title: '5 MINUTES LEFT', message: 'The heist ends in 5 minutes. Collect what you can!' }),
+          warnDelay
+        )
+      );
+    }
+    timers.push(
+      setTimeout(() => {
+        setGameClock((c) => (c && c.status === 'running' && c.endsAt === gameClock.endsAt ? { ...c, status: 'ended' } : c));
+      }, Math.max(0, localEndsAt - Date.now()))
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [gameClock?.status, gameClock?.endsAt, serverOffsetMs, addNotification]);
+
+  // The Hot Zone also ends locally on time, in case the "ended" message is missed
+  useEffect(() => {
+    if (!hotZone) return;
+    const id = hotZone.id;
+    const timer = setTimeout(
+      () => setHotZone((current) => (current?.id === id ? null : current)),
+      Math.max(0, hotZone.endsAt - serverOffsetMs - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [hotZone, serverOffsetMs]);
+
   // ── Live updates (Socket.IO) ───────────────────────────────────────
   const socketRef = useRef<GameSocket | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
@@ -367,6 +458,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTotalTeams(snapshot.totalTeams);
     });
     socket.on('leaderboard:rank', setMyEntry);
+    socket.on('game:state', handleGameClock);
+    socket.on('hotzone:started', (zone) => {
+      // Re-sent on every reconnect: only announce a zone we didn't know about
+      if (hotZoneRef.current?.id !== zone.id) {
+        addNotification({
+            type: 'powerup',
+            title: `\u{1F525} HOT ZONE: ${zone.name}`,
+            message: `Objects in this area score ×${zone.multiplier} for ${Math.max(1, Math.round((zone.endsAt - zone.startedAt) / 60_000))} minutes.`,
+            duration: 8000,
+        });
+      }
+      hotZoneRef.current = zone;
+      setHotZone(zone);
+    });
+    socket.on('hotzone:ended', ({ id }) => {
+      const current = hotZoneRef.current;
+      if (current?.id !== id) return;
+      addNotification({ type: 'info', title: 'Hot Zone over', message: `${current.name} is back to normal points.`, duration: 5000 });
+      hotZoneRef.current = null;
+      setHotZone(null);
+    });
     socket.on('powerup:activated', (powerUp: ActivePowerUp) => {
       setTeamState((previous) => {
         if (!previous) return previous;
@@ -422,13 +534,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (l.self) setMyEntry(l.self);
       })
       .catch(() => {});
+    fetchGameClock()
+      .then((clock) => clock && handleGameClock(clock))
+      .catch(() => {});
 
     return () => {
       socket.disconnect();
       socketRef.current = null;
       setSocketConnected(false);
     };
-  }, [teamId, applyState, logout]);
+  }, [teamId, applyState, logout, handleGameClock]);
 
   // Clear the displayed power-up when its server-issued expiry time is reached.
   useEffect(() => {
@@ -652,6 +767,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       clueCompleted: result.clueCompleted,
       newClue: result.newClue ?? null,
       slotsFull: result.clueSlotsFull,
+      bonus: result.bonus,
     };
   }, [team, simulatedTarget, applyState, addNotification]);
 
@@ -704,8 +820,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         signInDev,
         logout,
-        gameStartedAt,
-        gameDurationMs,
+        gameStatus: gameClock?.status ?? 'not_started',
+        gameStartedAt: gameClock?.startedAt ?? null,
+        gameEndsAt: gameClock?.endsAt ?? null,
+        gameDurationMs: (gameClock?.durationMinutes ?? GAME_CONSTANTS.TOTAL_DURATION_MINUTES) * 60_000,
+        serverOffsetMs,
+        hotZone,
         totalTargets: teamState?.totalTargets ?? 0,
         leaderboard:
           myEntry && !leaderboardTop.some((e) => e.teamId === myEntry.teamId)

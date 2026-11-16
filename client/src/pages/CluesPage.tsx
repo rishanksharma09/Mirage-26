@@ -96,7 +96,7 @@ function CollectedClueCard({ clue }: { clue: ClueView }) {
 }
 
 export function CluesPage() {
-  const { clues, activeClues, team, totalTargets } = useGame();
+  const { clues, activeClues, team, totalTargets, gameStatus } = useGame();
 
   // Newest first
   const active = [...activeClues].reverse();
@@ -122,7 +122,13 @@ export function CluesPage() {
           </div>
         )}
 
-        {active.length > 0 ? (
+        {gameStatus === 'not_started' ? (
+          <EmptyState
+            icon={<Lock className="w-6 h-6 text-mirage-accent" />}
+            title="Clues Locked"
+            description="Your clues unlock the moment the organisers start the heist."
+          />
+        ) : active.length > 0 ? (
           <div className="space-y-3">
             {active.map((clue) => (
               <ActiveClueCard key={clue.clue.targetId} clue={clue} />

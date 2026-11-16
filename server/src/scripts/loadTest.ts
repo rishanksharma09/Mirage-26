@@ -141,6 +141,14 @@ async function main() {
   await pool(others, 50, login);
   console.log(`Signed in ${players.length}/${PLAYERS} in ${((performance.now() - t) / 1000).toFixed(1)}s  login: ${stats.login.summary()}`);
 
+  // Collections are only accepted while the game clock runs
+  const clock = players[0] ? (await http('/game', {}, players[0].token)).body.clock : null;
+  if (clock?.status !== 'running') {
+    console.warn(`
+!! The game clock is "${clock?.status ?? 'unknown'}": collections will be rejected. Start the game in the admin panel first.
+`);
+  }
+
   // 2. Open sockets
   t = performance.now();
   await pool(players, 100, async (p) => {

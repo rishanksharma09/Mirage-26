@@ -63,4 +63,5 @@ export const REDIS_KEYS = {
   SECURITY_SCAN_ACTIVE: 'mirage:security:scan:active',
   SECURITY_SCAN_FINALIZED: (scanId: string) => `mirage:security:scan:${scanId}:finalized`,
   GLOBAL_POWER_UP: 'mirage:powerup:global',
+  HOT_ZONE_ACTIVE: 'mirage:powerup:hotzone',
 };
