@@ -173,16 +173,26 @@ class TeamService {
     return res.rows[0] ? loadState(pool, res.rows[0]) : null;
   }
 
-  /** Applies the temporary test penalty to teams that did not clear the scan. */
-  public async applySecurityScanPenalty(clearedTeamIds: string[], penaltyPoints: number): Promise<TeamState[]> {
+  /**
+   * Penalises every team that has not cleared the current scan. The per-team
+   * security_scan_cleared flag is the source of truth (set atomically on a correct
+   * answer), so concurrent clears can never be lost. Each penalty is written to the
+   * score_adjustments audit log in the same statement. Returns the penalised team ids.
+   */
+  public async applySecurityScanPenalty(penaltyPoints: number, reason: string): Promise<string[]> {
     const res = await query(
-      `UPDATE teams
-       SET score = score - $1
-       WHERE NOT (id = ANY($2::text[]))
-       RETURNING *`,
-      [penaltyPoints, clearedTeamIds]
+      `WITH penalized AS (
+         UPDATE teams
+         SET score = score - $1
+         WHERE security_scan_cleared = FALSE
+         RETURNING id, score
+       )
+       INSERT INTO score_adjustments (team_id, delta, score_after, reason)
+       SELECT id, -$1::int, score, $2 FROM penalized
+       RETURNING team_id`,
+      [penaltyPoints, reason]
     );
-    return Promise.all(res.rows.map((row: any) => loadState(pool, row)));
+    return res.rows.map((r: any) => r.team_id);
   }
 
   /**
@@ -230,16 +240,13 @@ class TeamService {
   /** Compact operational view used by the admin dashboard. */
   public async getAdminTeamStatuses(): Promise<Array<Record<string, unknown>>> {
     const res = await query(
+      // Separate counts per table (joining all three at once multiplies rows per team)
       `SELECT t.id, t.name, t.code, t.score, t.security_scan_cleared,
               t.last_active_at, t.created_at,
-              COUNT(DISTINCT c.id)::int AS objects_collected,
-              COUNT(DISTINCT tc.id) FILTER (WHERE tc.status = 'active')::int AS active_clues,
-              COUNT(DISTINCT ur.id)::int AS registered_members
+              (SELECT COUNT(*) FROM collections c WHERE c.team_id = t.id)::int AS objects_collected,
+              (SELECT COUNT(*) FROM team_clues tc WHERE tc.team_id = t.id AND tc.status = 'active')::int AS active_clues,
+              (SELECT COUNT(*) FROM portal_user_registrations ur WHERE ur.team_id = t.id)::int AS registered_members
        FROM teams t
-       LEFT JOIN collections c ON c.team_id = t.id
-       LEFT JOIN team_clues tc ON tc.team_id = t.id
-       LEFT JOIN portal_user_registrations ur ON ur.team_id = t.id
-       GROUP BY t.id
        ORDER BY t.score DESC, t.last_active_at DESC NULLS LAST, t.name ASC`
     );
 

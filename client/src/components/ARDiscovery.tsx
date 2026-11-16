@@ -1,22 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, X, CheckCircle2, AlertCircle, HelpCircle, ChevronRight, Camera, Box, Scan } from 'lucide-react';
+import { Sparkles, X, CheckCircle2, AlertCircle, HelpCircle, ChevronRight, Camera, Box, Scan, LogOut, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { RarityBadge } from './ui/shared';
-import { isWebXRARSupported, startWebXR, startCameraScene, XRHandle } from './ar/arScenes';
+import { startCameraScene, requestOrientationPermission, ScanGuide } from './ar/cameraScene';
 
 /**
- * Finding an object:
- *   1. intro     – player taps to open the camera (browsers need a tap to start AR)
- *   2. scanning  – WebXR: point at the ground until a surface is found
- *   3. placed    – object is visible; tap it
- *   4. question  – overlay with the question (inside AR when supported)
- *   5. success   – "Object secured", AR closes, back to the game
+ * Finding an object (the same on every phone):
+ *   1. intro     - player taps "Open Camera" (needed for the camera and, on iPhone, motion access)
+ *   2. scanning  - the object is hidden somewhere around the player; an arrow and a signal
+ *                  meter guide them to it, and it materialises when they face it
+ *   3. placed    - object is visible; tap it
+ *   4. question  - the object's question; answer to collect
+ *   5. success   - "Object collected", the camera closes, back to the game
  *
- * Modes: 'webxr' (Android Chrome, real AR with hit-test), 'camera' (camera feed +
- * floating object, e.g. iPhone), 'viewer' (no camera: plain 3D view).
+ * Modes: 'camera' (camera feed + motion sensors) or 'viewer' (no camera: plain 3D view).
  */
-type Mode = 'webxr' | 'camera' | 'viewer';
+type Mode = 'camera' | 'viewer';
 type Phase = 'intro' | 'starting' | 'scanning' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
@@ -24,23 +23,20 @@ const AUTO_CONTINUE_MS = 2500;
 export function ARDiscovery() {
   const { arTarget: target, closeAR, collectTarget } = useGame();
 
-  const overlayRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  const [xrSupported, setXrSupported] = useState<boolean | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
-  // True while a WebXR session is running (the overlay must then be see-through)
-  const [xrActive, setXrActive] = useState(false);
   const [phase, setPhase] = useState<Phase>('intro');
   const [startError, setStartError] = useState<string | null>(null);
+  // Camera view search guidance (arrow + signal) while the object is still hidden
+  const [guide, setGuide] = useState<ScanGuide | null>(null);
 
   const [userAnswer, setUserAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ points: number; message: string; clueNote: string } | null>(null);
 
-  const xrRef = useRef<XRHandle | null>(null);
   const sceneCleanupRef = useRef<(() => void) | null>(null);
   const phaseRef = useRef<Phase>('intro');
   phaseRef.current = phase;
@@ -48,10 +44,36 @@ export function ARDiscovery() {
   // Block 3D taps while the question or result is showing
   const isTapBlocked = useCallback(() => phaseRef.current === 'question' || phaseRef.current === 'success', []);
 
+  // When the question opened. The same touch that opens it is followed by the browser's own
+  // "click", which can land on the freshly shown panel (e.g. its close button), so ignore
+  // panel clicks for a moment after opening.
+  const questionOpenedAtRef = useRef(0);
+  const GHOST_CLICK_MS = 600;
+
   const openQuestion = useCallback(() => {
+    // Update the ref immediately so 3D taps are blocked before React re-renders
+    phaseRef.current = 'question';
+    questionOpenedAtRef.current = performance.now();
     setAnswerError(null);
     setPhase('question');
   }, []);
+
+  const closeQuestion = useCallback(() => {
+    if (performance.now() - questionOpenedAtRef.current < GHOST_CLICK_MS) return; // ghost click
+    phaseRef.current = 'placed';
+    setPhase('placed');
+  }, []);
+
+  // On-screen diagnostics: add ?arDebug=1 to the page address
+  const debugEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('arDebug');
+  const [debugLines, setDebugLines] = useState<string[]>([]);
+  const logDebug = useCallback(
+    (message: string) => {
+      console.log('[AR]', message);
+      if (debugEnabled) setDebugLines((lines) => [...lines.slice(-5), `${new Date().toLocaleTimeString()} ${message}`]);
+    },
+    [debugEnabled]
+  );
 
   // Reset when a new object is opened
   useEffect(() => {
@@ -62,17 +84,15 @@ export function ARDiscovery() {
     setUserAnswer('');
     setAnswerError(null);
     setSuccess(null);
-    isWebXRARSupported().then(setXrSupported);
+    setGuide(null);
   }, [target?.id]);
 
   const stopEverything = useCallback(() => {
-    xrRef.current?.end();
-    xrRef.current = null;
     sceneCleanupRef.current?.();
     sceneCleanupRef.current = null;
   }, []);
 
-  // Always release the camera/AR session when this screen closes (unmount, logout, etc.)
+  // Always release the camera when this screen closes (unmount, logout, etc.)
   useEffect(() => () => stopEverything(), [stopEverything]);
   useEffect(() => {
     if (!target) stopEverything();
@@ -83,51 +103,12 @@ export function ARDiscovery() {
     closeAR();
   }, [stopEverything, closeAR]);
 
-  // ── Starting the different modes ───────────────────────────────────
-  // Called directly from the tap handler: WebXR requires a user gesture.
-  const startAR = async () => {
-    if (!target || !overlayRef.current) return;
-    setStartError(null);
-    setPhase('starting');
-    setMode('webxr');
-    try {
-      const handle = await startWebXR({
-        overlayRoot: overlayRef.current,
-        modelPath: target.model?.path,
-        modelScale: target.model?.scale,
-        onPhase: (p) => {
-          setXrActive(true);
-          setPhase((cur) => (cur === 'question' || cur === 'success' ? cur : p));
-        },
-        onModelTapped: () => {
-          if (xrRef.current && !xrRef.current.hasDomOverlay) {
-            // This browser can't show HTML inside AR: leave AR and ask on the normal screen
-            xrRef.current.end();
-          }
-          openQuestion();
-        },
-        isTapBlocked,
-        onEnd: () => {
-          xrRef.current = null;
-          setXrActive(false);
-          // Session ended by the system/back button while still looking for the object
-          if (phaseRef.current === 'scanning' || phaseRef.current === 'placed' || phaseRef.current === 'starting') {
-            setMode(null);
-            setPhase('intro');
-          }
-        },
-      });
-      xrRef.current = handle;
-    } catch (err) {
-      setMode(null);
-      setPhase('intro');
-      setStartError('Could not start AR on this device. Try the camera view instead.');
-      console.warn('[AR] WebXR start failed:', err);
-    }
-  };
-
-  const startFallback = async (withCamera: boolean) => {
+  // ── Starting the camera (or 3D viewer) ──
+  const startScene = async (withCamera: boolean) => {
     if (!target) return;
+    // Ask for motion sensors FIRST: iPhone only allows this prompt directly inside a tap
+    const orientationAllowed = withCamera ? requestOrientationPermission() : Promise.resolve(false);
+    setGuide(null);
     setStartError(null);
     setPhase('starting');
     setMode(withCamera ? 'camera' : 'viewer');
@@ -147,15 +128,23 @@ export function ARDiscovery() {
         video: withCamera ? videoRef.current : null,
         modelPath: target.model?.path,
         modelScale: target.model?.scale,
-        onModelTapped: openQuestion,
+        useOrientation: await orientationAllowed,
+        onModelTapped: () => {
+          logDebug('object tapped → opening question');
+          openQuestion();
+        },
         isTapBlocked,
+        onPhase: (p) => setPhase((cur) => (cur === 'question' || cur === 'success' ? cur : p)),
+        onGuide: setGuide,
+        onDebug: logDebug,
       });
-      setPhase('placed');
+      // The plain 3D viewer shows the object straight away; the camera view reports its own phases
+      if (!withCamera) setPhase('placed');
     } catch (err) {
       console.warn('[AR] Camera start failed:', err);
       if (withCamera) {
         setStartError('Camera unavailable or permission denied. Showing the 3D view instead.');
-        await startFallback(false);
+        await startScene(false);
       } else {
         setMode(null);
         setPhase('intro');
@@ -196,29 +185,33 @@ export function ARDiscovery() {
 
   if (!target) return null;
 
-  const inAR = mode === 'webxr' && xrActive;
+  const debugBox = debugEnabled && debugLines.length > 0 && (
+    <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono">
+      <div>phase={phase} mode={mode ?? '-'}</div>
+      {debugLines.map((line, i) => (
+        <div key={i}>{line}</div>
+      ))}
+    </div>
+  );
   const showScene = mode === 'camera' || mode === 'viewer';
   const hint =
     phase === 'starting'
       ? 'Starting camera…'
       : phase === 'scanning'
-      ? 'Move your phone slowly and point it at the ground'
+      ? guide
+        ? guide.signal > 0.8
+          ? 'Signal locked. Hold steady…'
+          : 'Look around: follow the arrow to the signal'
+        : 'Scanning the area…'
       : phase === 'placed'
-      ? mode === 'webxr'
-        ? `Tap the ${target.model?.name} to unlock it (tap elsewhere to move it)`
-        : `Tap the ${target.model?.name} to unlock it`
+      ? `Tap the ${target.model?.name} to unlock it`
       : null;
 
   return (
-    // In WebXR this element is the "DOM overlay": it is drawn on top of the camera view,
-    // so its background must be transparent while AR is running.
-    <div
-      ref={overlayRef}
-      className={`fixed inset-0 z-50 flex flex-col font-mono select-none overflow-hidden ${
-        inAR ? 'bg-transparent' : 'bg-[#06080d]'
-      }`}
-    >
-      {/* Camera feed + 3D canvas for the fallback modes */}
+    <div className="fixed inset-0 z-50 flex flex-col font-mono select-none overflow-hidden bg-[#06080d]">
+      {debugBox}
+
+      {/* Camera feed + 3D canvas */}
       {mode === 'camera' && (
         <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
       )}
@@ -226,7 +219,6 @@ export function ARDiscovery() {
 
       {/* Top HUD */}
       <div
-        data-xr-ui
         className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between glass-strong p-3 rounded-2xl border border-mirage-border shadow-xl"
       >
         <div className="flex items-center space-x-2.5 min-w-0">
@@ -236,7 +228,7 @@ export function ARDiscovery() {
           </span>
           <div className="min-w-0">
             <div className="text-[11px] font-black uppercase tracking-wider text-slate-100">
-              {mode === 'webxr' ? 'AR LOCK' : 'OPTICAL SCAN'}
+              OPTICAL SCAN
             </div>
             <div className="text-[10px] text-mirage-textMuted truncate">{target.model?.name}</div>
           </div>
@@ -279,35 +271,15 @@ export function ARDiscovery() {
           )}
 
           <div className="w-full max-w-xs space-y-2">
-            {xrSupported ? (
-              <button
-                onClick={startAR}
-                className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98]"
-              >
-                <Sparkles className="w-4 h-4 fill-white" />
-                <span>Open AR Camera</span>
-              </button>
-            ) : (
-              <button
-                onClick={() => startFallback(true)}
-                disabled={xrSupported === null}
-                className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98] disabled:opacity-50"
-              >
-                <Camera className="w-4 h-4" />
-                <span>{xrSupported === null ? 'Checking device…' : 'Open Camera'}</span>
-              </button>
-            )}
-            {xrSupported && (
-              <button
-                onClick={() => startFallback(true)}
-                className="w-full py-2.5 rounded-xl font-semibold text-[11px] uppercase tracking-wider bg-mirage-surfaceAlt border border-mirage-border text-mirage-textSecondary flex items-center justify-center space-x-2"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Use simple camera view</span>
-              </button>
-            )}
             <button
-              onClick={() => startFallback(false)}
+              onClick={() => startScene(true)}
+              className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98]"
+            >
+              <Camera className="w-4 h-4" />
+              <span>Open Camera</span>
+            </button>
+            <button
+              onClick={() => startScene(false)}
               className="w-full py-2 text-[11px] text-mirage-textMuted underline underline-offset-2"
             >
               <Box className="w-3 h-3 inline mr-1" />
@@ -317,32 +289,46 @@ export function ARDiscovery() {
         </div>
       )}
 
-      {/* 2-3. Guidance while scanning / once placed */}
+      {phase === 'scanning' && guide && guide.signal <= 0.8 && <SearchArrow guide={guide} />}
+
+      {/* 2-3. Guidance while scanning / once placed, with Exit and a backup Open-question button */}
       {hint && (
-        <div className="absolute bottom-8 left-4 right-4 z-20 pointer-events-none">
-          <motion.div
+        <div className="absolute bottom-6 left-4 right-4 z-20 space-y-2">
+          <div
             key={hint}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="glass-strong p-3 rounded-xl border border-mirage-border text-center text-xs text-slate-100"
+            className="animate-fade-in glass-strong p-3 rounded-xl border border-mirage-border text-center text-xs text-slate-100 pointer-events-none"
           >
             {phase === 'scanning' && <Scan className="w-4 h-4 inline mr-1.5 text-mirage-accent animate-pulse" />}
             {phase === 'placed' && <Sparkles className="w-4 h-4 inline mr-1.5 text-mirage-accent" />}
             {hint}
-          </motion.div>
+            {phase === 'scanning' && guide && <SignalMeter guide={guide} />}
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              onClick={finish}
+              className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-surface/90 border border-mirage-border text-slate-100 flex items-center justify-center gap-1.5 active:scale-[0.98]"
+            >
+              <LogOut className="w-4 h-4" />
+              Exit
+            </button>
+            {phase === 'placed' && (
+              <button
+                onClick={openQuestion}
+                className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-accent text-white flex items-center justify-center gap-1.5 active:scale-[0.98]"
+              >
+                <HelpCircle className="w-4 h-4" />
+                Open question
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {/* 4-5. Question and result */}
-      <AnimatePresence>
-        {(phase === 'question' || phase === 'success') && (
-          <div data-xr-ui className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              className="relative w-full max-w-sm rounded-2xl bg-mirage-surface border border-mirage-border shadow-2xl p-6 space-y-4"
-            >
+      {(phase === 'question' || phase === 'success') && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
+            <div className="animate-scale-in relative w-full max-w-sm rounded-2xl bg-mirage-surface border border-mirage-border shadow-2xl p-6 space-y-4">
               {phase === 'success' && success ? (
                 <div className="text-center py-2 space-y-4">
                   <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 shadow-glow">
@@ -373,7 +359,7 @@ export function ARDiscovery() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setPhase('placed')}
+                      onClick={closeQuestion}
                       aria-label="Back to object"
                       className="p-1 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white"
                     >
@@ -413,10 +399,44 @@ export function ARDiscovery() {
                   </button>
                 </form>
               )}
-            </motion.div>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+      )}
+    </div>
+  );
+}
+
+/** Big arrow in the middle of the camera view pointing the way to turn. */
+function SearchArrow({ guide }: { guide: ScanGuide }) {
+  const horizontal = Math.abs(guide.turn) >= Math.abs(guide.tilt);
+  const Icon = horizontal ? (guide.turn < 0 ? ArrowLeft : ArrowRight) : guide.tilt > 0 ? ArrowUp : ArrowDown;
+  const label = horizontal
+    ? `Turn ${guide.turn < 0 ? 'left' : 'right'} ${Math.round(Math.abs(guide.turn))}°`
+    : `Tilt ${guide.tilt > 0 ? 'up' : 'down'}`;
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+      <div className="flex flex-col items-center gap-1 animate-pulse">
+        <div className="w-16 h-16 rounded-full bg-black/40 border border-mirage-accent/60 flex items-center justify-center">
+          <Icon className="w-9 h-9 text-mirage-accent" />
+        </div>
+        <span className="text-[11px] font-bold text-white drop-shadow">{label}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Five bars that fill up as the phone points closer to the hidden object. */
+function SignalMeter({ guide }: { guide: ScanGuide }) {
+  const bars = Math.round(guide.signal * 5);
+  return (
+    <div className="flex items-end justify-center gap-1 mt-2 h-4">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span
+          key={i}
+          className={`w-2 rounded-sm transition-colors ${i <= bars ? 'bg-mirage-accent' : 'bg-white/20'}`}
+          style={{ height: `${4 + i * 2.5}px` }}
+        />
+      ))}
     </div>
   );
 }

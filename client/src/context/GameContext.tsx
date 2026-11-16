@@ -28,7 +28,6 @@ import {
 } from '../services/api';
 import { connectSocket, GameSocket } from '../services/socket';
 import { useGeolocation, GeoPosition, calculateDistanceMeters } from '../utils/useGeolocation';
-import { MOCK_SECURITY_SCAN } from '../mockData';
 
 // ── Collection history item ──────────────────────────────────────────
 export interface CollectionRecord {
@@ -106,8 +105,6 @@ interface GameContextType {
   collectTarget: (targetId: string, answer: string) => Promise<CollectAttemptResult>;
 
   // Security scan (still local demo; server version comes with timed events)
-  completeSecurityScan: () => void;
-  triggerSecurityScanAlert: (locationName?: string, windowMinutes?: number) => void;
 
   // Test mode (server ALLOW_DEV_LOGIN=true only): pretend to stand at an object
   devTargets: HeistTarget[];
@@ -147,6 +144,20 @@ export function useGame(): GameContextType {
 }
 
 const STATE_KEY = 'mirage_team_state_v4';
+
+const NO_SCAN: SecurityScanEvent = {
+  id: '',
+  active: false,
+  designatedLocationName: '',
+  latitude: 0,
+  longitude: 0,
+  radiusMeters: 0,
+  startedAt: 0,
+  deadline: 0,
+  reportingWindowMinutes: 0,
+  penaltyPoints: 0,
+  question: '',
+};
 const PLAYER_KEY = 'mirage_player_v1';
 const { NEARBY_MOVE_METERS, NEARBY_MAX_AGE_MS } = GAME_CONSTANTS.LIVE;
 
@@ -182,14 +193,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [myEntry, setMyEntry] = useState<LeaderboardEntry | null>(null);
 
   const team = teamState?.team ?? null;
+  const teamStateRef = useRef(teamState);
+  teamStateRef.current = teamState;
   const teamId = team?.id ?? null;
 
   // Game timing (demo until the server game clock exists)
   const [gameStartedAt] = useState(() => Date.now() - 25 * 60 * 1000);
   const gameDurationMs = 150 * 60 * 1000;
 
-  // Security scan (local demo)
-  const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(MOCK_SECURITY_SCAN);
+  // Security scan: started/ended by the server; "active" until security:ended or the deadline
+  const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(NO_SCAN);
   const [securityNearby, setSecurityNearby] = useState<SecurityNearbyResult>({ scan: null, distanceMeters: null });
 
   // Notifications
@@ -308,6 +321,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
       .finally(() => setRestoringSession(false));
   }, [applyState, logout]);
 
+  // If the end event was missed (phone offline), the scan still ends locally at its deadline
+  useEffect(() => {
+    if (!securityScan.active) return;
+    const timer = setTimeout(() => {
+      setSecurityScan((previous) => (previous.id === securityScan.id ? { ...previous, active: false } : previous));
+      setSecurityNearby({ scan: null, distanceMeters: null });
+    }, Math.max(0, securityScan.deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [securityScan.active, securityScan.id, securityScan.deadline]);
+
   // ── Live updates (Socket.IO) ───────────────────────────────────────
   const socketRef = useRef<GameSocket | null>(null);
   const [socketConnected, setSocketConnected] = useState(false);
@@ -345,16 +368,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
     socket.on('security:started', (scan) => {
       setSecurityScan(scan);
       setSecurityNearby({ scan: null, distanceMeters: null });
+      // The server resets every team to "not cleared" when a new scan starts
+      setTeamState((prev) => (prev ? { ...prev, team: { ...prev.team, securityScanCleared: false } } : prev));
       addNotification({
         type: 'security',
         title: 'SECURITY SCAN INITIATED',
         message: `Report to ${scan.designatedLocationName} within ${scan.reportingWindowMinutes} minutes and answer the security question.`,
       });
     });
+    // Only says whether this phone is inside the scan area. Being outside it does NOT end the
+    // scan: that only happens on security:ended or when the deadline passes.
     socket.on('security:nearby', (result) => {
       setSecurityNearby(result);
       if (result.scan) setSecurityScan(result.scan);
-      else setSecurityScan((previous) => (previous.active ? { ...previous, active: false } : previous));
+    });
+    socket.on('security:ended', ({ scanId, penaltyPoints }) => {
+      setSecurityScan((previous) => (previous.id === scanId ? { ...previous, active: false } : previous));
+      setSecurityNearby({ scan: null, distanceMeters: null });
+      const cleared = teamStateRef.current?.team.securityScanCleared;
+      addNotification(
+        cleared
+          ? { type: 'success', title: 'SECURITY SCAN OVER', message: 'Your team cleared the check. No penalty.', duration: 6000 }
+          : { type: 'security', title: 'SECURITY SCAN OVER', message: `Your team missed the check: -${penaltyPoints} points.` }
+      );
     });
     socket.on('connect_error', (err) => {
       if (err.message === 'unauthorized') logout();
@@ -578,50 +614,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, [team, simulatedTarget, applyState, addNotification]);
 
-  // ── Security scan (local demo) ─────────────────────────────────────
-  const setLocalScanCleared = useCallback((cleared: boolean) => {
-    setTeamState((prev) => (prev ? { ...prev, team: { ...prev.team, securityScanCleared: cleared } } : prev));
-  }, []);
-
-  const completeSecurityScan = useCallback(() => {
-    if (!team) return;
-    setLocalScanCleared(true);
-    setSecurityScan((prev) => ({
-      ...prev,
-      clearedTeamIds: [...prev.clearedTeamIds, team.id],
-    }));
-    addNotification({
-      type: 'success',
-      title: 'Scan Cleared',
-      message: 'Security checkpoint verified successfully. Penalty averted.',
-      duration: 5000,
-    });
-  }, [team, setLocalScanCleared, addNotification]);
-
-  const triggerSecurityScanAlert = useCallback((locationName?: string, windowMinutes: number = 5) => {
-    const loc = locationName || 'Center of Science (COS)';
-    setSecurityScan({
-      id: `scan_${Date.now()}`,
-      active: true,
-      designatedLocationName: loc,
-      latitude: 30.3544,
-      longitude: 76.3680,
-      radiusMeters: 30,
-      startedAt: Date.now(),
-      deadline: Date.now() + windowMinutes * 60 * 1000,
-      reportingWindowMinutes: windowMinutes,
-      penaltyPoints: 30,
-      question: '',
-      clearedTeamIds: [],
-    });
-    setLocalScanCleared(false);
-    addNotification({
-      type: 'security',
-      title: '🚨 SECURITY SCAN REQUIRED',
-      message: `Mid-game muster initiated! Report to ${loc} within ${windowMinutes} minutes or face -100 PTS.`,
-    });
-  }, [setLocalScanCleared, addNotification]);
-
   const submitSecurityAnswer = useCallback(async (answer: string) => {
     const socket = socketRef.current;
     const scan = securityNearby.scan || (securityScan.active ? securityScan : null);
@@ -682,8 +674,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
         nearbyTarget,
         collectionHistory,
         collectTarget,
-        completeSecurityScan,
-        triggerSecurityScanAlert,
         devTargets,
         simulatedTarget,
         setSimulatedTarget,

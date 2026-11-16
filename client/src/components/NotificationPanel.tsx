@@ -132,7 +132,7 @@ export function NotificationPanel() {
                   </div>
 
                   <p className="text-[11px] text-slate-200 leading-relaxed font-medium bg-mirage-bg/80 p-2.5 rounded-xl border border-red-500/30">
-                    📍 <strong>Directions:</strong> Proceed to the ground floor atrium at the Center of Science. Locate the security marshal checkpoint to register your presence.
+                    📍 <strong>Directions:</strong> Go to {securityScan.designatedLocationName}. The security question appears here once you are inside the checkpoint area.
                   </p>
 
                   {isAtSecurityLocation && !isScanCleared && (

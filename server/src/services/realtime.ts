@@ -15,7 +15,13 @@ import { teamService } from './teamService.js';
 import { findNearby } from './nearby.js';
 import { startLeaderboardBroadcaster, getLeaderboardFor } from './leaderboard.js';
 import { createRedisConnection } from '../db/redis.js';
-import { answerSecurityScan, findNearbySecurityScan, getActiveSecurityScan, toPublicSecurityScan } from './securityScan.js';
+import {
+  answerSecurityScan,
+  findNearbySecurityScan,
+  getActiveSecurityScan,
+  toPublicSecurityScan,
+  onSecurityScanFinalized,
+} from './securityScan.js';
 
 interface SocketData {
   session: SessionClaims;
@@ -116,6 +122,16 @@ export function initRealtime(server: http.Server, clientOrigin: string): void {
       if (activeScan) socket.emit('security:started', toPublicSecurityScan(activeScan));
     } catch (err) {
       console.error('[Realtime] Initial sync failed:', (err as Error).message);
+    }
+  });
+
+  // When a scan ends: tell everyone it's over, then push new scores to penalised teams.
+  onSecurityScanFinalized(async (scan, penalizedTeamIds) => {
+    io?.emit('security:ended', { scanId: scan.id, penaltyPoints: scan.penaltyPoints });
+    for (let i = 0; i < penalizedTeamIds.length; i += 10) {
+      const batch = penalizedTeamIds.slice(i, i + 10);
+      const states = await Promise.all(batch.map((id) => teamService.getTeamState(id).catch(() => null)));
+      states.forEach((state) => state && emitTeamState(state));
     }
   });
 

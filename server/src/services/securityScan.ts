@@ -4,12 +4,23 @@ import {
   SecurityAnswerResult,
   SecurityNearbyResult,
   SecurityScanEvent,
+  isAnswerCorrect,
 } from '@mirage/shared';
 import { redis, isRedisReady, REDIS_KEYS } from '../db/redis.js';
 import { isWithinGeofence } from '../utils/geo.js';
-import { isAnswerCorrect } from '@mirage/shared';
 import { teamService } from './teamService.js';
 import { markLeaderboardDirty } from './leaderboard.js';
+import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
+
+/**
+ * Security scan lifecycle
+ *
+ *   start (admin) ──► active in Redis ──► deadline ──► finalize: penalty + "security:ended"
+ *
+ * Source of truth for "who cleared it" is Postgres (teams.security_scan_cleared),
+ * set atomically per team when its answer is accepted. Redis only holds the scan
+ * itself (location, deadline, question, answer).
+ */
 
 export interface StoredSecurityScan extends SecurityScanEvent {
   answer: string;
@@ -25,29 +36,81 @@ export interface StartSecurityScanInput {
   answer: string;
 }
 
+export class SecurityScanConflictError extends Error {}
+
+/** Keep the scan record well past its deadline so a restarted server can still finalize it. */
+const RETENTION_AFTER_DEADLINE_MS = 6 * 60 * 60 * 1000;
+
+type FinalizedListener = (scan: SecurityScanEvent, penalizedTeamIds: string[]) => void | Promise<void>;
+const finalizedListeners: FinalizedListener[] = [];
+
+/** Lets the realtime layer announce the end of a scan without a circular import. */
+export function onSecurityScanFinalized(listener: FinalizedListener): void {
+  finalizedListeners.push(listener);
+}
+
 export function toPublicSecurityScan(scan: StoredSecurityScan): SecurityScanEvent {
   const { answer: _answer, ...publicScan } = scan;
   return publicScan;
 }
 
-async function getStoredScan(): Promise<StoredSecurityScan | null> {
+async function readStoredScan(): Promise<StoredSecurityScan | null> {
   if (!isRedisReady()) return null;
   try {
     const raw = await redis.get(REDIS_KEYS.SECURITY_SCAN_ACTIVE);
-    if (!raw) return null;
-    const scan = JSON.parse(raw) as StoredSecurityScan;
-    if (Date.now() >= scan.deadline) {
-      await finalizeSecurityScan(scan);
-      return null;
-    }
-    return scan;
+    return raw ? (JSON.parse(raw) as StoredSecurityScan) : null;
   } catch {
     return null;
   }
 }
 
+/** The running scan, or null. A scan found past its deadline is finalized on the spot. */
+async function getStoredScan(): Promise<StoredSecurityScan | null> {
+  const scan = await readStoredScan();
+  if (!scan) return null;
+  if (Date.now() >= scan.deadline) {
+    await finalizeSecurityScan(scan);
+    return null;
+  }
+  return scan;
+}
+
+// One deadline timer per process; finalize itself is guarded by a Redis lock.
+let deadlineTimer: NodeJS.Timeout | null = null;
+
+function scheduleFinalize(scan: StoredSecurityScan): void {
+  if (deadlineTimer) clearTimeout(deadlineTimer);
+  deadlineTimer = setTimeout(async () => {
+    deadlineTimer = null;
+    const current = await readStoredScan();
+    if (current?.id === scan.id) await finalizeSecurityScan(current);
+  }, Math.max(0, scan.deadline - Date.now()) + 50);
+}
+
+/**
+ * After a server restart (or Redis reconnect), pick up a scan that is still in Redis:
+ * finalize it if its deadline passed while we were down, otherwise re-arm the timer.
+ */
+async function resumeSecurityScan(): Promise<void> {
+  const scan = await readStoredScan();
+  if (!scan) return;
+  if (Date.now() >= scan.deadline) await finalizeSecurityScan(scan);
+  else scheduleFinalize(scan);
+}
+redis.on('ready', () => {
+  void resumeSecurityScan();
+});
+
 export async function startSecurityScan(input: StartSecurityScanInput): Promise<StoredSecurityScan> {
   if (!isRedisReady()) throw new Error('Redis is required to start a security scan.');
+
+  // Only one scan at a time: starting another would silently skip the first one's penalty.
+  const running = await getStoredScan();
+  if (running) {
+    throw new SecurityScanConflictError(
+      `A security scan at ${running.designatedLocationName} is still running until ${new Date(running.deadline).toISOString()}.`
+    );
+  }
 
   const now = Date.now();
   const scan: StoredSecurityScan = {
@@ -62,27 +125,18 @@ export async function startSecurityScan(input: StartSecurityScanInput): Promise<
     reportingWindowMinutes: input.timeLimitMinutes,
     penaltyPoints: GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS,
     question: input.question.trim(),
-    clearedTeamIds: [],
     answer: input.answer.trim(),
   };
 
-  // Reset the per-scan flag before publishing the new Redis-backed event.
+  // Every team starts the new scan uncleared (Postgres is the record of who clears it).
   await teamService.resetSecurityScanStatus();
-
-  // The active scan is temporary and expires shortly after its deadline.
   await redis.set(
     REDIS_KEYS.SECURITY_SCAN_ACTIVE,
     JSON.stringify(scan),
     'PX',
-    Math.max(1_000, input.timeLimitMinutes * 60_000 + 60_000)
+    input.timeLimitMinutes * 60_000 + RETENTION_AFTER_DEADLINE_MS
   );
-
-  // Ensure the penalty is applied even if every client stops sending GPS updates.
-  setTimeout(async () => {
-    const active = await getStoredScan();
-    if (active?.id === scan.id) await finalizeSecurityScan(active);
-  }, input.timeLimitMinutes * 60_000 + 50);
-
+  scheduleFinalize(scan);
   return scan;
 }
 
@@ -90,10 +144,7 @@ export async function getActiveSecurityScan(): Promise<StoredSecurityScan | null
   return getStoredScan();
 }
 
-export async function findNearbySecurityScan(
-  latitude: number,
-  longitude: number
-): Promise<SecurityNearbyResult> {
+export async function findNearbySecurityScan(latitude: number, longitude: number): Promise<SecurityNearbyResult> {
   const scan = await getStoredScan();
   if (!scan) return { scan: null, distanceMeters: null };
   const distance = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
@@ -112,37 +163,68 @@ export async function answerSecurityScan(
 ): Promise<SecurityAnswerResult> {
   const scan = await getStoredScan();
   if (!scan || scan.id !== scanId) return { success: false, message: 'This security scan is no longer active.' };
-  if (scan.clearedTeamIds.includes(teamId)) return { success: true, message: 'Your team is already cleared.' };
 
-  const { inside, distanceMeters } = isWithinGeofence(
-    latitude,
-    longitude,
-    scan.latitude,
-    scan.longitude,
-    scan.radiusMeters
-  );
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return { success: false, message: 'Waiting for GPS. Make sure location access is allowed.' };
+  }
+  const { inside, distanceMeters } = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
   if (!inside) return { success: false, message: `Out of range. You are ${distanceMeters}m from the security location.` };
-  if (!isAnswerCorrect(scan.answer, answer)) return { success: false, message: 'Incorrect security answer. Try again.' };
 
+  // Same wrong-guess limit as objects (5 per minute), keyed by this scan
+  const limiterKey = `security:${scan.id}`;
+  const waitSeconds = await secondsUntilUnlocked(teamId, limiterKey);
+  if (waitSeconds > 0) return { success: false, message: `Too many wrong answers. Try again in ${waitSeconds}s.` };
+
+  if (!isAnswerCorrect(scan.answer, answer)) {
+    const remaining = await recordWrongAnswer(teamId, limiterKey);
+    return {
+      success: false,
+      message:
+        remaining === 0
+          ? 'Incorrect security answer. Too many attempts: locked for a minute.'
+          : 'Incorrect security answer. Try again.',
+    };
+  }
+
+  // Atomic per-team update in Postgres; this flag is what the penalty reads.
   const updated = await teamService.clearSecurityScan(teamId);
   if (!updated) return { success: false, message: 'Team not found.' };
-
-  scan.clearedTeamIds = [...new Set([...scan.clearedTeamIds, teamId])];
-  await redis.set(
-    REDIS_KEYS.SECURITY_SCAN_ACTIVE,
-    JSON.stringify(scan),
-    'PX',
-    Math.max(1_000, scan.deadline - Date.now() + 60_000)
-  );
   return { success: true, message: 'Security scan cleared. Your team is off the chopping block.', state: updated };
 }
 
+/**
+ * Applies the penalty to every team whose Postgres flag is still uncleared, once per scan
+ * (Redis lock), then notifies listeners. If the penalty fails, the lock is released so
+ * the next attempt (timer, restart or read) retries it.
+ */
 export async function finalizeSecurityScan(scan: StoredSecurityScan): Promise<void> {
   if (!isRedisReady()) return;
-  const lock = await redis.set(REDIS_KEYS.SECURITY_SCAN_FINALIZED(scan.id), '1', 'EX', 86_400, 'NX');
+  const lockKey = REDIS_KEYS.SECURITY_SCAN_FINALIZED(scan.id);
+  const lock = await redis.set(lockKey, '1', 'EX', 86_400, 'NX');
   if (lock !== 'OK') return;
 
-  await teamService.applySecurityScanPenalty(scan.clearedTeamIds, scan.penaltyPoints);
-  await redis.del(REDIS_KEYS.SECURITY_SCAN_ACTIVE);
+  let penalizedTeamIds: string[];
+  try {
+    penalizedTeamIds = await teamService.applySecurityScanPenalty(
+      scan.penaltyPoints,
+      `Security scan penalty: did not clear the check at ${scan.designatedLocationName}`
+    );
+  } catch (err) {
+    await redis.del(lockKey).catch(() => {});
+    console.error('[SecurityScan] Penalty failed, will retry:', (err as Error).message);
+    return;
+  }
+
+  await redis.del(REDIS_KEYS.SECURITY_SCAN_ACTIVE).catch(() => {});
   await markLeaderboardDirty();
+  console.log(`[SecurityScan] ${scan.id} finalized: ${penalizedTeamIds.length} team(s) penalized ${scan.penaltyPoints}.`);
+
+  const publicScan = { ...toPublicSecurityScan(scan), active: false };
+  for (const listener of finalizedListeners) {
+    try {
+      await listener(publicScan, penalizedTeamIds);
+    } catch (err) {
+      console.error('[SecurityScan] Finalized listener failed:', (err as Error).message);
+    }
+  }
 }

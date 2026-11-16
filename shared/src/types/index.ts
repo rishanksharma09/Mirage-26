@@ -123,7 +123,6 @@ export interface SecurityScanEvent {
   reportingWindowMinutes: number; // e.g. 5-7 minutes
   penaltyPoints: number;
   question: string;
-  clearedTeamIds: string[];
 }
 
 /** The security scan result returned when a team is inside its geofence. */
@@ -190,6 +189,8 @@ export interface ServerToClientEvents {
   'security:started': (scan: SecurityScanEvent) => void;
   /** Sent to a team when its GPS position is inside the active security geofence. */
   'security:nearby': (result: SecurityNearbyResult) => void;
+  /** Broadcast when a scan's deadline passes and penalties have been applied. */
+  'security:ended': (payload: { scanId: string; penaltyPoints: number }) => void;
   /** Broadcast when an admin activates a timed global power-up. */
   'powerup:activated': (powerUp: ActivePowerUp) => void;
 }

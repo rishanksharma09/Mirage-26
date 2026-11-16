@@ -18,6 +18,8 @@ export default defineConfig({
     },
   },
   server: {
+    // Allow HTTPS tunnels to the dev server for phone testing (camera/AR need HTTPS)
+    allowedHosts: ['zipping-emporium-evoke.ngrok-free.dev', 'zipping-emporium-evoke.ngrok-free.app', 'zipping-emporium-evoke.ngrok.app', 'zipping-emporium-evoke.trycloudflare.com'],
     host: true, // Listen on all network addresses (0.0.0.0)
     port: 5173,
     proxy: {

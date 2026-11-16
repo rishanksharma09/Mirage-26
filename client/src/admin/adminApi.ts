@@ -1,0 +1,119 @@
+import type { ActivePowerUp, SecurityScanEvent, TeamState } from '@mirage/shared';
+
+/**
+ * Admin API client. The admin token (server ADMIN_TOKEN) is kept in sessionStorage
+ * only, so it is forgotten when the browser tab closes.
+ */
+const TOKEN_KEY = 'mirage_admin_token';
+
+export function getAdminToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAdminToken(token: string | null): void {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // storage unavailable: token lives only in memory for this page
+  }
+}
+
+export class AdminAuthError extends Error {}
+
+async function adminFetch<T>(path: string, init: RequestInit = {}, token = getAdminToken()): Promise<T> {
+  const res = await fetch(`/api/admin${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new AdminAuthError(data.error || 'Admin token rejected.');
+  if (!res.ok || !data.success) throw new Error(data.error || `Request failed (${res.status}).`);
+  return data as T;
+}
+
+// ── Types (match server/src/routes/admin.ts) ───────────────────────────
+export interface AdminScan extends SecurityScanEvent {
+  answer: string; // visible to organisers only
+}
+
+export interface AdminStatus {
+  activeScan: AdminScan | null;
+  activePowerUp: ActivePowerUp | null;
+  connectedSockets: number;
+  databases: { postgres: boolean; redis: boolean };
+  powerUpFlags: string[];
+  serverTime: number;
+}
+
+export interface AdminTeamRow {
+  teamId: string;
+  name: string;
+  code: string;
+  score: number;
+  securityScanCleared: boolean;
+  lastActiveAt: number | null;
+  createdAt: number | null;
+  objectsCollected: number;
+  activeClues: number;
+  registeredMembers: number;
+}
+
+export interface ScoreAdjustment {
+  id: number;
+  teamId: string;
+  delta: number;
+  scoreAfter: number;
+  reason: string;
+  adjustedAt: number;
+}
+
+export interface StartScanInput {
+  latitude: number;
+  longitude: number;
+  locationName: string;
+  radiusMeters: number;
+  timeLimitMinutes: number;
+  question: string;
+  answer: string;
+}
+
+// ── Calls ──────────────────────────────────────────────────────────────
+/** Used by the login screen to check a token before saving it. */
+export async function verifyAdminToken(token: string): Promise<void> {
+  await adminFetch('/status', {}, token);
+}
+
+export async function fetchStatus(): Promise<AdminStatus> {
+  return adminFetch<AdminStatus & { success: true }>('/status');
+}
+
+export async function fetchTeams(): Promise<AdminTeamRow[]> {
+  return (await adminFetch<{ teams: AdminTeamRow[] }>('/teams')).teams;
+}
+
+export async function fetchTeamDetail(teamId: string): Promise<{ state: TeamState; scoreAdjustments: ScoreAdjustment[] }> {
+  return adminFetch(`/teams/${encodeURIComponent(teamId)}`);
+}
+
+export async function adjustScore(teamId: string, delta: number, reason: string): Promise<void> {
+  await adminFetch(`/teams/${encodeURIComponent(teamId)}/score`, {
+    method: 'POST',
+    body: JSON.stringify({ delta, reason }),
+  });
+}
+
+export async function startScan(input: StartScanInput): Promise<void> {
+  await adminFetch('/security-scan', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function activatePowerUp(flag: string, minutes: number): Promise<void> {
+  await adminFetch('/powerup', { method: 'POST', body: JSON.stringify({ flag, minutes }) });
+}

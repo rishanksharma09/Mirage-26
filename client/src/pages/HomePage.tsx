@@ -25,7 +25,6 @@ export function HomePage() {
     totalTeams,
     securityScan,
     openAR,
-    completeSecurityScan,
     collectionHistory,
     notifications,
     openNotificationPanel,
@@ -226,17 +225,17 @@ export function HomePage() {
                   </span>
                 </div>
                 <span className="text-[10px] text-red-400 font-bold px-1.5 py-0.5 rounded bg-red-500/20">
-                  -100 PTS PENALTY
+                  -{securityScan.penaltyPoints} PTS PENALTY
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                Emergency check-in active. Report to <strong>{securityScan.designatedLocationName}</strong> immediately before the reporting window expires.
+                Emergency check-in active. Go to <strong>{securityScan.designatedLocationName}</strong> and answer the security question there before the deadline.
               </p>
               <button
-                onClick={completeSecurityScan}
+                onClick={openNotificationPanel}
                 className="w-full py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-xs uppercase tracking-wider transition"
               >
-                CONFIRM SECURITY CHECK-IN
+                OPEN SECURITY CHECK-IN
               </button>
             </div>
           )}

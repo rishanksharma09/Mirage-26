@@ -1,10 +1,26 @@
 import { Router, Request, Response } from 'express';
 import { requireAdmin } from '../middleware/admin.js';
-import { startSecurityScan, toPublicSecurityScan } from '../services/securityScan.js';
-import { broadcastPowerUpActivated, broadcastSecurityScanStarted, emitTeamState } from '../services/realtime.js';
-import { activateGlobalPowerUp, GLOBAL_POWER_UP_FLAGS, GlobalPowerUpFlag } from '../services/globalPowerUp.js';
+import {
+  startSecurityScan,
+  toPublicSecurityScan,
+  getActiveSecurityScan,
+  SecurityScanConflictError,
+} from '../services/securityScan.js';
+import {
+  broadcastPowerUpActivated,
+  broadcastSecurityScanStarted,
+  emitTeamState,
+  connectionCount,
+} from '../services/realtime.js';
+import {
+  activateGlobalPowerUp,
+  getActiveGlobalPowerUp,
+  GLOBAL_POWER_UP_FLAGS,
+  GlobalPowerUpFlag,
+} from '../services/globalPowerUp.js';
 import { teamService } from '../services/teamService.js';
 import { markLeaderboardDirty } from '../services/leaderboard.js';
+import { checkDatabaseConnections } from '../db/index.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -13,6 +29,32 @@ function teamIdFromRequest(req: Request): string {
   const value = req.params.teamId;
   return Array.isArray(value) ? value[0] : value;
 }
+
+/**
+ * GET /api/admin/status — what the admin panel shows at the top: running scan (including
+ * its answer, for organisers only), active power-up, connected players, database health.
+ */
+adminRouter.get('/status', async (_req: Request, res: Response) => {
+  try {
+    const [activeScan, activePowerUp, databases] = await Promise.all([
+      getActiveSecurityScan(),
+      getActiveGlobalPowerUp(),
+      checkDatabaseConnections(),
+    ]);
+    res.json({
+      success: true,
+      activeScan,
+      activePowerUp,
+      connectedSockets: connectionCount(),
+      databases,
+      powerUpFlags: GLOBAL_POWER_UP_FLAGS,
+      serverTime: Date.now(),
+    });
+  } catch (error) {
+    console.error('[adminRouter] Status error:', error);
+    res.status(500).json({ success: false, error: 'Could not load status.' });
+  }
+});
 
 /** GET /api/admin/teams — operational status for every team. */
 adminRouter.get('/teams', async (_req: Request, res: Response) => {
@@ -133,6 +175,10 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
     broadcastSecurityScanStarted(publicScan);
     res.json({ success: true, scan: publicScan });
   } catch (error) {
+    if (error instanceof SecurityScanConflictError) {
+      res.status(409).json({ success: false, error: error.message });
+      return;
+    }
     console.error('[adminRouter] Security scan start error:', error);
     res.status(503).json({ success: false, error: 'Could not start security scan. Redis must be available.' });
   }
