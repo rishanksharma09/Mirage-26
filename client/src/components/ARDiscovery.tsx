@@ -1,17 +1,38 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles, X, CheckCircle2, AlertCircle, HelpCircle, ChevronRight, Camera, Box, Scan, LogOut, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
+import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Sparkles,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  HelpCircle,
+  ChevronRight,
+  Camera,
+  Box,
+  Scan,
+  LogOut,
+  ShieldCheck,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { RarityBadge } from './ui/shared';
 import { startCameraScene, requestOrientationPermission, ScanGuide } from './ar/cameraScene';
 
 /**
- * Finding an object (the same on every phone):
+ * Camera view for finding something and tapping it. Used for both:
+ *   - a game object (tap → question → collect), and
+ *   - the security scanner during a security scan (tap → check-in; a question only if the
+ *     organisers set one).
+ *
+ * Steps (the same on every phone):
  *   1. intro     - player taps "Open Camera" (needed for the camera and, on iPhone, motion access)
- *   2. scanning  - the object is hidden somewhere around the player; an arrow and a signal
- *                  meter guide them to it, and it materialises when they face it
- *   3. placed    - object is visible; tap it
- *   4. question  - the object's question; answer to collect
- *   5. success   - "Object collected", the camera closes, back to the game
+ *   2. scanning  - it is hidden somewhere around the player; an arrow and a signal meter guide
+ *                  them to it, and it materialises when they face it
+ *   3. placed    - visible; tap it
+ *   4. question  - question to answer, or (no question) the check-in being verified
+ *   5. success   - done; the camera closes and the game continues
  *
  * Modes: 'camera' (camera feed + motion sensors) or 'viewer' (no camera: plain 3D view).
  */
@@ -19,9 +40,80 @@ type Mode = 'camera' | 'viewer';
 type Phase = 'intro' | 'starting' | 'scanning' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
+const GHOST_CLICK_MS = 600;
+const SCANNER_MODEL = '/models/security_scanner.glb';
+/** The scanner is shown bigger than regular objects (1 = normal object size, ~0.55 m). */
+const SCANNER_SCALE = 2;
+
+/** What is being found: a game object or the security scanner. */
+interface Subject {
+  key: string;
+  kind: 'object' | 'security';
+  name: string;
+  modelPath?: string;
+  modelScale?: number;
+  /** null: tapping it is enough (no question). */
+  question: string | null;
+  badge: ReactNode;
+  introTitle: string;
+  introText: string;
+}
+
+interface SuccessInfo {
+  title: string;
+  subtitle: string;
+  note: string;
+}
 
 export function ARDiscovery() {
-  const { arTarget: target, closeAR, collectTarget } = useGame();
+  const {
+    arTarget,
+    closeAR,
+    collectTarget,
+    securityScannerOpen,
+    closeSecurityScanner,
+    securityScan,
+    securityNearby,
+    submitSecurityAnswer,
+  } = useGame();
+
+  // ── What we're showing ─────────────────────────────────────────────
+  const securityQuestion = (securityNearby.scan?.question || securityScan.question || '').trim();
+  const subject: Subject | null = useMemo(() => {
+    if (arTarget) {
+      return {
+        key: `object:${arTarget.id}`,
+        kind: 'object',
+        name: arTarget.model?.name || 'Object',
+        modelPath: arTarget.model?.path,
+        modelScale: arTarget.model?.scale,
+        question: arTarget.question,
+        badge: <RarityBadge rarity={arTarget.rarity} showPoints={arTarget.points} />,
+        introTitle: 'Object signal locked',
+        introText: `Open your camera to reveal the ${arTarget.model?.name} hidden here, then tap it to crack its question.`,
+      };
+    }
+    if (securityScannerOpen && securityScan.active) {
+      return {
+        key: `security:${securityScan.id}`,
+        kind: 'security',
+        name: 'Security Scanner',
+        modelPath: SCANNER_MODEL,
+        modelScale: SCANNER_SCALE,
+        question: securityQuestion || null,
+        badge: (
+          <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-red-500/20 border border-red-500/40 text-red-300">
+            Security
+          </span>
+        ),
+        introTitle: 'Security checkpoint',
+        introText: securityQuestion
+          ? 'Open your camera, find the security scanner and tap it to answer the security question.'
+          : 'Open your camera, find the security scanner and tap it to check in.',
+      };
+    }
+    return null;
+  }, [arTarget, securityScannerOpen, securityScan.active, securityScan.id, securityQuestion]);
 
   const sceneRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -29,40 +121,22 @@ export function ARDiscovery() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [phase, setPhase] = useState<Phase>('intro');
   const [startError, setStartError] = useState<string | null>(null);
-  // Camera view search guidance (arrow + signal) while the object is still hidden
+  // Search guidance (arrow + signal) while the thing is still hidden
   const [guide, setGuide] = useState<ScanGuide | null>(null);
 
   const [userAnswer, setUserAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{ points: number; message: string; clueNote: string } | null>(null);
+  const [success, setSuccess] = useState<SuccessInfo | null>(null);
 
   const sceneCleanupRef = useRef<(() => void) | null>(null);
   const phaseRef = useRef<Phase>('intro');
   phaseRef.current = phase;
+  const subjectRef = useRef(subject);
+  subjectRef.current = subject;
 
   // Block 3D taps while the question or result is showing
   const isTapBlocked = useCallback(() => phaseRef.current === 'question' || phaseRef.current === 'success', []);
-
-  // When the question opened. The same touch that opens it is followed by the browser's own
-  // "click", which can land on the freshly shown panel (e.g. its close button), so ignore
-  // panel clicks for a moment after opening.
-  const questionOpenedAtRef = useRef(0);
-  const GHOST_CLICK_MS = 600;
-
-  const openQuestion = useCallback(() => {
-    // Update the ref immediately so 3D taps are blocked before React re-renders
-    phaseRef.current = 'question';
-    questionOpenedAtRef.current = performance.now();
-    setAnswerError(null);
-    setPhase('question');
-  }, []);
-
-  const closeQuestion = useCallback(() => {
-    if (performance.now() - questionOpenedAtRef.current < GHOST_CLICK_MS) return; // ghost click
-    phaseRef.current = 'placed';
-    setPhase('placed');
-  }, []);
 
   // On-screen diagnostics: add ?arDebug=1 to the page address
   const debugEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('arDebug');
@@ -75,9 +149,9 @@ export function ARDiscovery() {
     [debugEnabled]
   );
 
-  // Reset when a new object is opened
+  // Reset when something new is opened
   useEffect(() => {
-    if (!target) return;
+    if (!subject) return;
     setMode(null);
     setPhase('intro');
     setStartError(null);
@@ -85,27 +159,98 @@ export function ARDiscovery() {
     setAnswerError(null);
     setSuccess(null);
     setGuide(null);
-  }, [target?.id]);
+  }, [subject?.key]);
 
   const stopEverything = useCallback(() => {
     sceneCleanupRef.current?.();
     sceneCleanupRef.current = null;
   }, []);
 
-  // Always release the camera when this screen closes (unmount, logout, etc.)
+  // Always release the camera when this screen closes (unmount, logout, scan ended, etc.)
   useEffect(() => () => stopEverything(), [stopEverything]);
   useEffect(() => {
-    if (!target) stopEverything();
-  }, [target, stopEverything]);
+    if (!subject) stopEverything();
+  }, [subject, stopEverything]);
 
   const finish = useCallback(() => {
     stopEverything();
-    closeAR();
-  }, [stopEverything, closeAR]);
+    if (subjectRef.current?.kind === 'security' || (!subjectRef.current && securityScannerOpen)) closeSecurityScanner();
+    else closeAR();
+  }, [stopEverything, closeAR, closeSecurityScanner, securityScannerOpen]);
 
-  // ── Starting the camera (or 3D viewer) ──
+  // The scan ended (deadline / admin) while the scanner was open and not yet done: close it
+  useEffect(() => {
+    if (securityScannerOpen && !securityScan.active && !arTarget) {
+      stopEverything();
+      closeSecurityScanner();
+    }
+  }, [securityScannerOpen, securityScan.active, arTarget, stopEverything, closeSecurityScanner]);
+
+  // ── Submitting (answer or check-in) ────────────────────────────────
+  const submit = useCallback(
+    async (answer: string) => {
+      const current = subjectRef.current;
+      if (!current || submitting) return;
+      setSubmitting(true);
+      setAnswerError(null);
+
+      if (current.kind === 'object' && arTarget) {
+        const result = await collectTarget(arTarget.id, answer);
+        setSubmitting(false);
+        if (!result.success) return setAnswerError(result.message);
+        const solved = result.clueCompleted ? 'Clue marked as collected. ' : 'Bonus find! Your existing clues stay active. ';
+        const next = result.newClue
+          ? 'A new clue has been added to your field intel.'
+          : result.slotsFull
+          ? 'Clue slots full (3 active). Solve a clue to unlock new leads.'
+          : 'No further leads available right now.';
+        setSuccess({ title: 'OBJECT COLLECTED!', subtitle: `+${result.points ?? arTarget.points} POINTS`, note: solved + next });
+      } else {
+        const result = await submitSecurityAnswer(answer);
+        setSubmitting(false);
+        if (!result.success) return setAnswerError(result.message);
+        setSuccess({
+          title: 'SECURITY SCAN DONE',
+          subtitle: 'PENALTY AVOIDED',
+          note: 'Your team is cleared. The security countdown is gone for all your teammates.',
+        });
+      }
+      phaseRef.current = 'success';
+      setPhase('success');
+    },
+    [arTarget, collectTarget, submitSecurityAnswer, submitting]
+  );
+
+  // When the panel opened. The same touch that opens it is followed by the browser's own
+  // "click", which can land on the freshly shown panel (e.g. its close button), so ignore
+  // panel clicks for a moment after opening.
+  const questionOpenedAtRef = useRef(0);
+
+  const openQuestion = useCallback(() => {
+    // Update the ref immediately so 3D taps are blocked before React re-renders
+    phaseRef.current = 'question';
+    questionOpenedAtRef.current = performance.now();
+    setAnswerError(null);
+    setPhase('question');
+    // Nothing to answer (security check-in without a question): check in straight away
+    if (subjectRef.current?.question === null) void submit('');
+  }, [submit]);
+
+  // The camera view keeps the callback it was started with; route taps through a ref so they
+  // always use the latest handler (latest scan, latest answer state).
+  const openQuestionRef = useRef(openQuestion);
+  openQuestionRef.current = openQuestion;
+
+  const closeQuestion = useCallback(() => {
+    if (performance.now() - questionOpenedAtRef.current < GHOST_CLICK_MS) return; // ghost click
+    phaseRef.current = 'placed';
+    setPhase('placed');
+  }, []);
+
+  // ── Starting the camera (or 3D viewer) ─────────────────────────────
   const startScene = async (withCamera: boolean) => {
-    if (!target) return;
+    const current = subjectRef.current;
+    if (!current) return;
     // Ask for motion sensors FIRST: iPhone only allows this prompt directly inside a tap
     const orientationAllowed = withCamera ? requestOrientationPermission() : Promise.resolve(false);
     setGuide(null);
@@ -126,19 +271,19 @@ export function ARDiscovery() {
       sceneCleanupRef.current = await startCameraScene({
         container: sceneRef.current,
         video: withCamera ? videoRef.current : null,
-        modelPath: target.model?.path,
-        modelScale: target.model?.scale,
+        modelPath: current.modelPath,
+        modelScale: current.modelScale,
         useOrientation: await orientationAllowed,
         onModelTapped: () => {
-          logDebug('object tapped → opening question');
-          openQuestion();
+          logDebug(`${current.name} tapped`);
+          openQuestionRef.current();
         },
         isTapBlocked,
         onPhase: (p) => setPhase((cur) => (cur === 'question' || cur === 'success' ? cur : p)),
         onGuide: setGuide,
         onDebug: logDebug,
       });
-      // The plain 3D viewer shows the object straight away; the camera view reports its own phases
+      // The plain 3D viewer shows it straight away; the camera view reports its own phases
       if (!withCamera) setPhase('placed');
     } catch (err) {
       console.warn('[AR] Camera start failed:', err);
@@ -153,41 +298,24 @@ export function ARDiscovery() {
     }
   };
 
-  // ── Answering ──────────────────────────────────────────────────────
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!target || !userAnswer.trim() || submitting) return;
-    setSubmitting(true);
-    setAnswerError(null);
-    const result = await collectTarget(target.id, userAnswer.trim());
-    setSubmitting(false);
-
-    if (!result.success) {
-      setAnswerError(result.message);
-      return;
-    }
-    const solved = result.clueCompleted ? 'Clue marked as collected. ' : 'Bonus find! Your existing clues stay active. ';
-    const next = result.newClue
-      ? 'A new clue has been added to your field intel.'
-      : result.slotsFull
-      ? 'Clue slots full (3 active). Solve a clue to unlock new leads.'
-      : 'No further leads available right now.';
-    setSuccess({ points: result.points ?? target.points, message: result.message, clueNote: solved + next });
-    setPhase('success');
+    if (userAnswer.trim()) void submit(userAnswer.trim());
   };
 
-  // Switch off AR and continue shortly after a successful collection
+  // Switch off the camera and continue shortly after success
   useEffect(() => {
     if (phase !== 'success') return;
     const timer = setTimeout(finish, AUTO_CONTINUE_MS);
     return () => clearTimeout(timer);
   }, [phase, finish]);
 
-  if (!target) return null;
+  if (!subject) return null;
 
+  const isSecurity = subject.kind === 'security';
   const debugBox = debugEnabled && debugLines.length > 0 && (
     <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono">
-      <div>phase={phase} mode={mode ?? '-'}</div>
+      <div>phase={phase} mode={mode ?? '-'} subject={subject.kind}</div>
       {debugLines.map((line, i) => (
         <div key={i}>{line}</div>
       ))}
@@ -204,7 +332,11 @@ export function ARDiscovery() {
           : 'Look around: follow the arrow to the signal'
         : 'Scanning the area…'
       : phase === 'placed'
-      ? `Tap the ${target.model?.name} to unlock it`
+      ? isSecurity
+        ? subject.question
+          ? 'Tap the scanner to answer the security question'
+          : 'Tap the scanner to check in'
+        : `Tap the ${subject.name} to unlock it`
       : null;
 
   return (
@@ -212,29 +344,25 @@ export function ARDiscovery() {
       {debugBox}
 
       {/* Camera feed + 3D canvas */}
-      {mode === 'camera' && (
-        <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
-      )}
+      {mode === 'camera' && <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />}
       {showScene && <div ref={sceneRef} className="absolute inset-0" />}
 
       {/* Top HUD */}
-      <div
-        className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between glass-strong p-3 rounded-2xl border border-mirage-border shadow-xl"
-      >
+      <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between glass-strong p-3 rounded-2xl border border-mirage-border shadow-xl">
         <div className="flex items-center space-x-2.5 min-w-0">
           <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isSecurity ? 'bg-red-400' : 'bg-emerald-400'}`} />
+            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isSecurity ? 'bg-red-500' : 'bg-emerald-500'}`} />
           </span>
           <div className="min-w-0">
             <div className="text-[11px] font-black uppercase tracking-wider text-slate-100">
-              OPTICAL SCAN
+              {isSecurity ? 'SECURITY CHECKPOINT' : 'OPTICAL SCAN'}
             </div>
-            <div className="text-[10px] text-mirage-textMuted truncate">{target.model?.name}</div>
+            <div className="text-[10px] text-mirage-textMuted truncate">{subject.name}</div>
           </div>
         </div>
         <div className="flex items-center space-x-2">
-          <RarityBadge rarity={target.rarity} showPoints={target.points} />
+          {subject.badge}
           <button
             onClick={finish}
             aria-label="Close"
@@ -245,22 +373,24 @@ export function ARDiscovery() {
         </div>
       </div>
 
-      {/* 1. Intro: choose how to look for the object */}
+      {/* 1. Intro */}
       {phase === 'intro' && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 text-center space-y-5">
-          <div className="w-16 h-16 rounded-2xl bg-mirage-accent/15 border border-mirage-accent/40 flex items-center justify-center shadow-glow">
-            <Scan className="w-8 h-8 text-mirage-accent" />
+          <div
+            className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-glow border ${
+              isSecurity ? 'bg-red-500/15 border-red-500/40' : 'bg-mirage-accent/15 border-mirage-accent/40'
+            }`}
+          >
+            {isSecurity ? <ShieldCheck className="w-8 h-8 text-red-400" /> : <Scan className="w-8 h-8 text-mirage-accent" />}
           </div>
           <div className="space-y-1">
-            <h2 className="text-lg font-display font-black text-slate-100">Object signal locked</h2>
-            <p className="text-xs text-mirage-textSecondary leading-relaxed max-w-xs">
-              Open your camera to reveal the {target.model?.name} hidden here, then tap it to crack its question.
-            </p>
+            <h2 className="text-lg font-display font-black text-slate-100">{subject.introTitle}</h2>
+            <p className="text-xs text-mirage-textSecondary leading-relaxed max-w-xs">{subject.introText}</p>
           </div>
 
           {!window.isSecureContext && (
             <div className="w-full max-w-xs p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px]">
-              The camera only works over a secure (https://) connection. You can still view the object in 3D.
+              The camera only works over a secure (https://) connection. You can still use the 3D view.
             </div>
           )}
 
@@ -273,15 +403,14 @@ export function ARDiscovery() {
           <div className="w-full max-w-xs space-y-2">
             <button
               onClick={() => startScene(true)}
-              className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98]"
+              className={`w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98] ${
+                isSecurity ? 'bg-red-500 hover:bg-red-600' : 'bg-mirage-accent hover:bg-blue-600'
+              }`}
             >
               <Camera className="w-4 h-4" />
               <span>Open Camera</span>
             </button>
-            <button
-              onClick={() => startScene(false)}
-              className="w-full py-2 text-[11px] text-mirage-textMuted underline underline-offset-2"
-            >
+            <button onClick={() => startScene(false)} className="w-full py-2 text-[11px] text-mirage-textMuted underline underline-offset-2">
               <Box className="w-3 h-3 inline mr-1" />
               Can't use the camera? View in 3D
             </button>
@@ -291,7 +420,7 @@ export function ARDiscovery() {
 
       {phase === 'scanning' && guide && guide.signal <= 0.8 && <SearchArrow guide={guide} />}
 
-      {/* 2-3. Guidance while scanning / once placed, with Exit and a backup Open-question button */}
+      {/* 2-3. Guidance, with Exit and a backup button for tapping */}
       {hint && (
         <div className="absolute bottom-6 left-4 right-4 z-20 space-y-2">
           <div
@@ -315,92 +444,128 @@ export function ARDiscovery() {
             {phase === 'placed' && (
               <button
                 onClick={openQuestion}
-                className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-accent text-white flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider text-white flex items-center justify-center gap-1.5 active:scale-[0.98] ${
+                  isSecurity ? 'bg-red-500' : 'bg-mirage-accent'
+                }`}
               >
-                <HelpCircle className="w-4 h-4" />
-                Open question
+                {isSecurity ? <ShieldCheck className="w-4 h-4" /> : <HelpCircle className="w-4 h-4" />}
+                {isSecurity && !subject.question ? 'Check in' : 'Open question'}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* 4-5. Question and result */}
+      {/* 4-5. Question / check-in, and result */}
       {(phase === 'question' || phase === 'success') && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
-            <div className="animate-scale-in relative w-full max-w-sm rounded-2xl bg-mirage-surface border border-mirage-border shadow-2xl p-6 space-y-4">
-              {phase === 'success' && success ? (
-                <div className="text-center py-2 space-y-4">
-                  <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 shadow-glow">
-                    <CheckCircle2 className="w-9 h-9" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-display font-black text-slate-100">OBJECT COLLECTED!</h2>
-                    <div className="text-sm font-bold text-emerald-400 mt-1">+{success.points} POINTS</div>
-                  </div>
-                  <p className="text-xs text-mirage-textSecondary leading-relaxed">{success.clueNote}</p>
-                  <button
-                    onClick={finish}
-                    className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-emerald-500 hover:bg-emerald-600 text-black flex items-center justify-center space-x-1.5 transition"
-                  >
-                    <span>Continue</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
+          <div className="animate-scale-in relative w-full max-w-sm rounded-2xl bg-mirage-surface border border-mirage-border shadow-2xl p-6 space-y-4">
+            {phase === 'success' && success ? (
+              <div className="text-center py-2 space-y-4">
+                <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 shadow-glow">
+                  {isSecurity ? <ShieldCheck className="w-9 h-9" /> : <CheckCircle2 className="w-9 h-9" />}
                 </div>
-              ) : (
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="text-[10px] text-mirage-accent font-bold uppercase tracking-wider flex items-center gap-1">
-                        <HelpCircle className="w-3.5 h-3.5" />
-                        <span>CIPHER VERIFICATION</span>
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-100 mt-0.5">{target.model?.name}</h3>
-                    </div>
+                <div>
+                  <h2 className="text-xl font-display font-black text-slate-100">{success.title}</h2>
+                  <div className="text-sm font-bold text-emerald-400 mt-1">{success.subtitle}</div>
+                </div>
+                <p className="text-xs text-mirage-textSecondary leading-relaxed">{success.note}</p>
+                <button
+                  onClick={finish}
+                  className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-emerald-500 hover:bg-emerald-600 text-black flex items-center justify-center space-x-1.5 transition"
+                >
+                  <span>Continue</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            ) : subject.question === null ? (
+              // Security check-in without a question: verifying, or an error to retry
+              <div className="text-center py-2 space-y-4">
+                <ShieldCheck className={`w-12 h-12 mx-auto text-red-400 ${submitting ? 'animate-pulse' : ''}`} />
+                <h3 className="text-base font-display font-black text-slate-100">
+                  {submitting ? 'Verifying your location…' : 'Check-in failed'}
+                </h3>
+                {answerError && (
+                  <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-[11px] flex items-center gap-2 text-left">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{answerError}</span>
+                  </div>
+                )}
+                {!submitting && (
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={closeQuestion}
-                      aria-label="Back to object"
-                      className="p-1 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white"
+                      className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-surfaceAlt border border-mirage-border text-slate-200"
                     >
-                      <X className="w-4 h-4" />
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void submit('')}
+                      className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 text-white"
+                    >
+                      Try again
                     </button>
                   </div>
-
-                  <div className="p-3.5 rounded-xl bg-mirage-bgAlt border border-mirage-border space-y-1">
-                    <span className="text-[10px] text-mirage-textMuted uppercase">Question:</span>
-                    <p className="text-xs text-slate-200 font-semibold italic leading-relaxed">"{target.question}"</p>
-                  </div>
-
-                  <input
-                    type="text"
-                    value={userAnswer}
-                    onChange={(e) => setUserAnswer(e.target.value)}
-                    placeholder="Type your answer..."
-                    autoFocus
-                    autoComplete="off"
-                    autoCapitalize="off"
-                    className="w-full px-3.5 py-3 rounded-xl bg-mirage-bg border border-mirage-border text-sm text-slate-100 font-bold focus:outline-none focus:border-mirage-accent"
-                  />
-
-                  {answerError && (
-                    <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-[11px] flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{answerError}</span>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${isSecurity ? 'text-red-400' : 'text-mirage-accent'}`}>
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      <span>{isSecurity ? 'SECURITY VERIFICATION' : 'CIPHER VERIFICATION'}</span>
                     </div>
-                  )}
-
+                    <h3 className="text-sm font-bold text-slate-100 mt-0.5">{subject.name}</h3>
+                  </div>
                   <button
-                    type="submit"
-                    disabled={submitting || !userAnswer.trim()}
-                    className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white shadow-glow transition active:scale-[0.98] disabled:opacity-50"
+                    type="button"
+                    onClick={closeQuestion}
+                    aria-label="Back"
+                    className="p-1 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white"
                   >
-                    {submitting ? 'Verifying…' : 'Unlock & Collect'}
+                    <X className="w-4 h-4" />
                   </button>
-                </form>
-              )}
-            </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-mirage-bgAlt border border-mirage-border space-y-1">
+                  <span className="text-[10px] text-mirage-textMuted uppercase">Question:</span>
+                  <p className="text-xs text-slate-200 font-semibold italic leading-relaxed">"{subject.question}"</p>
+                </div>
+
+                <input
+                  type="text"
+                  value={userAnswer}
+                  onChange={(e) => setUserAnswer(e.target.value)}
+                  placeholder="Type your answer..."
+                  autoFocus
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  className="w-full px-3.5 py-3 rounded-xl bg-mirage-bg border border-mirage-border text-sm text-slate-100 font-bold focus:outline-none focus:border-mirage-accent"
+                />
+
+                {answerError && (
+                  <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{answerError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || !userAnswer.trim()}
+                  className={`w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider text-white shadow-glow transition active:scale-[0.98] disabled:opacity-50 ${
+                    isSecurity ? 'bg-red-500 hover:bg-red-600' : 'bg-mirage-accent hover:bg-blue-600'
+                  }`}
+                >
+                  {submitting ? 'Verifying…' : isSecurity ? 'Submit & check in' : 'Unlock & Collect'}
+                </button>
+              </form>
+            )}
           </div>
+        </div>
       )}
     </div>
   );

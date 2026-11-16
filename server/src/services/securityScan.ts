@@ -170,12 +170,14 @@ export async function answerSecurityScan(
   const { inside, distanceMeters } = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
   if (!inside) return { success: false, message: `Out of range. You are ${distanceMeters}m from the security location.` };
 
-  // Same wrong-guess limit as objects (5 per minute), keyed by this scan
+  // Scans without a question are a presence check: being inside the area (verified above)
+  // and tapping the scanner is enough. Scans with a question also need the right answer.
+  const needsAnswer = !!scan.answer;
   const limiterKey = `security:${scan.id}`;
-  const waitSeconds = await secondsUntilUnlocked(teamId, limiterKey);
+  const waitSeconds = needsAnswer ? await secondsUntilUnlocked(teamId, limiterKey) : 0;
   if (waitSeconds > 0) return { success: false, message: `Too many wrong answers. Try again in ${waitSeconds}s.` };
 
-  if (!isAnswerCorrect(scan.answer, answer)) {
+  if (needsAnswer && !isAnswerCorrect(scan.answer, answer)) {
     const remaining = await recordWrongAnswer(teamId, limiterKey);
     return {
       success: false,
@@ -189,7 +191,7 @@ export async function answerSecurityScan(
   // Atomic per-team update in Postgres; this flag is what the penalty reads.
   const updated = await teamService.clearSecurityScan(teamId);
   if (!updated) return { success: false, message: 'Team not found.' };
-  return { success: true, message: 'Security scan cleared. Your team is off the chopping block.', state: updated };
+  return { success: true, message: 'Security scan done. Your team is cleared.', state: updated };
 }
 
 /**

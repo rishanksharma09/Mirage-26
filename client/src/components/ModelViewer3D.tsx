@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createGLTFLoader } from './ar/modelUtils';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 interface ModelViewer3DProps {
@@ -58,7 +58,7 @@ export function ModelViewer3D({ modelPath, autoRotate = true }: ModelViewer3DPro
     scene.add(grid);
 
     let loadedObject: THREE.Object3D | null = null;
-    const loader = new GLTFLoader();
+    const loader = createGLTFLoader();
 
     setLoading(true);
     loader.load(

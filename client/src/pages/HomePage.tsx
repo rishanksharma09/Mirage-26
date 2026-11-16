@@ -5,6 +5,7 @@ import {
   Zap,
   Navigation,
   ShieldAlert,
+  ShieldCheck,
   Bell,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
@@ -19,11 +20,16 @@ export function HomePage() {
     devTargets,
     simulatedTarget,
     setSimulatedTarget,
+    simulateAtSecurityScan,
+    setSimulateAtSecurityScan,
+    socketConnected,
     gameStartedAt,
     gameDurationMs,
     myRank,
     totalTeams,
     securityScan,
+    securityNearby,
+    openSecurityScanner,
     openAR,
     collectionHistory,
     notifications,
@@ -55,14 +61,27 @@ export function HomePage() {
   const isBonusFind = !!nearbyTarget && !activeClues.some((c) => c.clue.targetId === nearbyTarget.id);
 
   // Test mode (server ALLOW_DEV_LOGIN=true only) cycles:
-  // off -> at a clued object -> at a bonus (unclued) object -> off
+  // off -> at a clued object -> at a bonus (unclued) object -> at the security checkpoint (if a scan runs) -> off
   const testModeAvailable = devTargets.length > 0;
-  const simulationMode: 'off' | 'clue' | 'bonus' = !simulatedTarget
+  const simulationMode: 'off' | 'clue' | 'bonus' | 'security' = simulateAtSecurityScan
+    ? 'security'
+    : !simulatedTarget
     ? 'off'
     : activeClues.some((c) => c.clue.targetId === simulatedTarget.id)
     ? 'clue'
     : 'bonus';
   const cycleSimulation = () => {
+    if (simulationMode === 'security') {
+      setSimulateAtSecurityScan(false);
+      return;
+    }
+    // After the object modes, offer the security checkpoint while a scan is running
+    const offerSecurity = securityScan.active && !team.securityScanCleared;
+    if (simulationMode === 'bonus' && offerSecurity) {
+      setSimulatedTarget(null);
+      setSimulateAtSecurityScan(true);
+      return;
+    }
     // Test mode only: the full object (with coordinates) comes from the dev-only object list
     const cluedTarget = activeClues.length
       ? devTargets.find((t) => t.id === activeClues[activeClues.length - 1].clue.targetId)
@@ -80,6 +99,7 @@ export function HomePage() {
       }
     }
     setSimulatedTarget(null);
+    if (offerSecurity) setSimulateAtSecurityScan(true);
   };
 
   const percentTimeElapsed = Math.min(
@@ -229,17 +249,48 @@ export function HomePage() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                Emergency check-in active. Go to <strong>{securityScan.designatedLocationName}</strong> and answer the security question there before the deadline.
+                {securityNearby.scan ? (
+                  <>You're at the checkpoint. Open the scanner and tap it to check in.</>
+                ) : (
+                  <>
+                    Emergency check-in active. Go to <strong>{securityScan.designatedLocationName}</strong> and scan the security
+                    scanner there before the deadline.
+                  </>
+                )}
               </p>
               <button
-                onClick={openNotificationPanel}
+                onClick={securityNearby.scan ? openSecurityScanner : openNotificationPanel}
                 className="w-full py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-xs uppercase tracking-wider transition"
               >
-                OPEN SECURITY CHECK-IN
+                {securityNearby.scan ? 'OPEN SCANNER' : 'SECURITY DETAILS'}
               </button>
             </div>
           )}
         </div>
+
+        {/* SECURITY CHECKPOINT: inside the active scan's area and not yet cleared */}
+        {securityScan.active && securityNearby.scan && !team.securityScanCleared && (
+          <div className="relative p-5 rounded-2xl glass-strong border border-red-500/50 overflow-hidden animate-fade-in">
+            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-red-500 via-amber-400 to-red-500" />
+            <div className="flex items-center space-x-2 mb-2">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500" />
+              </span>
+              <span className="text-xs font-black uppercase tracking-wider text-red-400">SECURITY CHECKPOINT DETECTED</span>
+            </div>
+            <p className="text-xs text-mirage-textSecondary mb-4">
+              The security scanner is here. Find it with your camera and tap it to check in.
+            </p>
+            <button
+              onClick={openSecurityScanner}
+              className="w-full py-3.5 px-4 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white flex items-center justify-center space-x-2 transition active:scale-[0.98]"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>OPEN SCANNER</span>
+            </button>
+          </div>
+        )}
 
         {/* 5. NEARBY OBJECT DETECTION (Prominent Animated Card) */}
         <AnimatePresence>
@@ -302,6 +353,9 @@ export function HomePage() {
                 ? `GPS Active (±${Math.round(geo.accuracy || 10)}m)`
                 : 'Acquiring GPS...'}
             </span>
+            <span className={socketConnected ? 'text-emerald-400' : 'text-red-400'}>
+              · {socketConnected ? 'Live' : 'Offline'}
+            </span>
           </div>
 
           {testModeAvailable && (
@@ -318,6 +372,8 @@ export function HomePage() {
               ? 'Simulated: At Clue Object'
               : simulationMode === 'bonus'
               ? 'Simulated: At Bonus Object'
+              : simulationMode === 'security'
+              ? 'Simulated: At Security Checkpoint'
               : 'Test Mode: Nearby Geofence'}
           </button>
           )}

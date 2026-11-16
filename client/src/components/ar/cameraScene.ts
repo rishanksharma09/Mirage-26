@@ -115,6 +115,10 @@ export async function startCameraScene(opts: {
     new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
   );
   scene.add(shadow, halo);
+  // Bigger models get a proportionally bigger shadow and glow ring
+  const ringScale = Math.max(1, opts.modelScale ?? 1);
+  shadow.scale.setScalar(ringScale);
+  halo.scale.setScalar(ringScale);
 
   // ── Mode setup ───────────────────────────────────────────────────────
   const viewerMode = !stream;
@@ -262,9 +266,9 @@ export async function startCameraScene(opts: {
       if (!viewerMode) {
         model.scale.setScalar(Math.max(0.001, easeOutBack(p)));
         const ring = halo.material as THREE.MeshBasicMaterial;
-        halo.scale.setScalar(1 + p * 1.5);
+        halo.scale.setScalar(ringScale * (1 + p * 1.5));
         ring.opacity = p < 1 ? 0.8 * (1 - p) : 0.25 + 0.1 * Math.sin(now / 300);
-        if (p >= 1) halo.scale.setScalar(1);
+        if (p >= 1) halo.scale.setScalar(ringScale);
       }
       model.rotation.y += dt * 0.5;
       if (!viewerMode) model.position.y = objectPos.y + 0.03 + Math.sin(now / 650) * 0.02; // gentle hover

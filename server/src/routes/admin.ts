@@ -140,6 +140,9 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
 
   const scanRadius = radiusMeters ?? radius;
   const limitMinutes = timeLimitMinutes ?? timeLimit;
+  // Question and answer are optional: leave both empty for a tap-the-scanner check-in.
+  const questionText = typeof question === 'string' ? question.trim() : '';
+  const answerText = typeof answer === 'string' ? answer.trim() : '';
   if (
     !Number.isFinite(Number(latitude)) ||
     !Number.isFinite(Number(longitude)) ||
@@ -148,16 +151,16 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
     Number(scanRadius) <= 0 ||
     Number(limitMinutes) <= 0 ||
     typeof locationName !== 'string' ||
-    !locationName.trim() ||
-    typeof question !== 'string' ||
-    !question.trim() ||
-    typeof answer !== 'string' ||
-    !answer.trim()
+    !locationName.trim()
   ) {
     res.status(400).json({
       success: false,
-      error: 'latitude, longitude, locationName, radiusMeters, timeLimitMinutes, question and answer are required.',
+      error: 'latitude, longitude, locationName, radiusMeters and timeLimitMinutes are required.',
     });
+    return;
+  }
+  if (!!questionText !== !!answerText) {
+    res.status(400).json({ success: false, error: 'Give both a question and an answer, or leave both empty.' });
     return;
   }
 
@@ -168,8 +171,8 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
       locationName,
       radiusMeters: Number(scanRadius),
       timeLimitMinutes: Number(limitMinutes),
-      question,
-      answer,
+      question: questionText,
+      answer: answerText,
     });
     const publicScan = toPublicSecurityScan(scan);
     broadcastSecurityScanStarted(publicScan);

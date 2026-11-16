@@ -69,7 +69,8 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
       question: form.question.trim(),
       answer: form.answer.trim(),
     };
-    if (!input.locationName || !input.question || !input.answer) return setError('Location name, question and answer are required.');
+    if (!input.locationName) return setError('Location name is required.');
+    if (!!input.question !== !!input.answer) return setError('Give both a question and an answer, or leave both empty.');
     if (!Number.isFinite(input.latitude) || !Number.isFinite(input.longitude) || !form.latitude || !form.longitude) {
       return setError('Latitude and longitude are required.');
     }
@@ -79,6 +80,7 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
       `Start the security scan now?\n\n` +
         `Location: ${input.locationName} (radius ${input.radiusMeters} m)\n` +
         `Time limit: ${input.timeLimitMinutes} min\n` +
+        `Check-in: ${input.question ? 'tap the scanner, then answer the question' : 'tap the scanner (no question)'}\n` +
         `Every team that doesn't clear it loses ${GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS} points.\n\n` +
         `All players are alerted immediately.`
     );
@@ -112,8 +114,14 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
           <Info label="Penalty" value={`-${activeScan.penaltyPoints} pts`} />
         </div>
         <div className="p-3 rounded-lg bg-mirage-bg border border-mirage-border space-y-1 text-xs">
-          <div className="text-mirage-textMuted">Question: <span className="text-mirage-text">{activeScan.question}</span></div>
-          <div className="text-mirage-textMuted">Answer: <span className="text-emerald-300 font-bold">{activeScan.answer}</span></div>
+          {activeScan.question ? (
+            <>
+              <div className="text-mirage-textMuted">Question: <span className="text-mirage-text">{activeScan.question}</span></div>
+              <div className="text-mirage-textMuted">Answer: <span className="text-emerald-300 font-bold">{activeScan.answer}</span></div>
+            </>
+          ) : (
+            <div className="text-mirage-textMuted">Check-in: <span className="text-mirage-text">tap the scanner at the location (no question)</span></div>
+          )}
           <div className="text-mirage-textMuted">
             Coordinates: <span className="text-mirage-text font-mono">{activeScan.latitude.toFixed(6)}, {activeScan.longitude.toFixed(6)}</span>
           </div>
@@ -155,10 +163,10 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
           </Field>
         </div>
 
-        <Field label="Question (shown at the checkpoint)">
+        <Field label="Question (optional)" hint="Leave question and answer empty: players just tap the scanner at the location.">
           <input className={inputClass} value={form.question} onChange={set('question')} placeholder="e.g. What colour is the door?" />
         </Field>
-        <Field label="Answer" hint="Case, spaces and punctuation are ignored when checking.">
+        <Field label="Answer (optional)" hint="Case, spaces and punctuation are ignored when checking.">
           <input className={inputClass} value={form.answer} onChange={set('answer')} autoComplete="off" />
         </Field>
 

@@ -1,9 +1,10 @@
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
   X,
   ShieldAlert,
+  ShieldCheck,
   Zap,
   CheckCircle2,
   AlertTriangle,
@@ -22,15 +23,12 @@ export function NotificationPanel() {
     clearAllNotifications,
     securityScan,
     securityNearby,
-    submitSecurityAnswer,
+    openSecurityScanner,
     team,
   } = useGame();
 
   // Security scan countdown
   const [scanTimeLeft, setScanTimeLeft] = useState<number>(0);
-  const [securityAnswer, setSecurityAnswer] = useState('');
-  const [securitySubmitting, setSecuritySubmitting] = useState(false);
-  const [securityError, setSecurityError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!securityScan.active) return;
@@ -49,17 +47,6 @@ export function NotificationPanel() {
 
   const isScanCleared = team?.securityScanCleared || false;
   const isAtSecurityLocation = !!securityNearby.scan;
-
-  const handleSecurityAnswer = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!securityAnswer.trim() || securitySubmitting) return;
-    setSecuritySubmitting(true);
-    setSecurityError(null);
-    const result = await submitSecurityAnswer(securityAnswer.trim());
-    setSecuritySubmitting(false);
-    if (result.success) setSecurityAnswer('');
-    else setSecurityError(result.message);
-  };
 
   return (
     <AnimatePresence>
@@ -123,37 +110,31 @@ export function NotificationPanel() {
                       </h3>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-lg font-black font-display text-red-400">
-                        {formatTime(scanTimeLeft)}
+                    {isScanCleared ? (
+                      <div className="text-right">
+                        <div className="text-lg font-black font-display text-emerald-400">DONE</div>
+                        <span className="text-[9px] text-emerald-300 uppercase">CHECKED IN</span>
                       </div>
-                      <span className="text-[9px] text-red-300 uppercase">DEADLINE</span>
-                    </div>
+                    ) : (
+                      <div className="text-right">
+                        <div className="text-lg font-black font-display text-red-400">{formatTime(scanTimeLeft)}</div>
+                        <span className="text-[9px] text-red-300 uppercase">DEADLINE</span>
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-[11px] text-slate-200 leading-relaxed font-medium bg-mirage-bg/80 p-2.5 rounded-xl border border-red-500/30">
-                    📍 <strong>Directions:</strong> Go to {securityScan.designatedLocationName}. The security question appears here once you are inside the checkpoint area.
+                    📍 <strong>Directions:</strong> Go to {securityScan.designatedLocationName}. Once you are inside the checkpoint area, open the scanner and tap it to check in.
                   </p>
 
                   {isAtSecurityLocation && !isScanCleared && (
-                    <form onSubmit={handleSecurityAnswer} className="space-y-2 border-t border-red-500/30 pt-3">
-                      <p className="text-xs font-bold text-white">{securityNearby.scan?.question}</p>
-                      <input
-                        value={securityAnswer}
-                        onChange={(event) => setSecurityAnswer(event.target.value)}
-                        placeholder="Enter security answer"
-                        className="w-full rounded-xl bg-mirage-bg border border-red-500/30 px-3 py-2 text-xs text-white outline-none focus:border-red-400"
-                        autoComplete="off"
-                      />
-                      <button
-                        type="submit"
-                        disabled={securitySubmitting}
-                        className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white transition"
-                      >
-                        {securitySubmitting ? 'VERIFYING…' : 'SUBMIT SECURITY ANSWER'}
-                      </button>
-                      {securityError && <p className="text-[10px] text-red-300">{securityError}</p>}
-                    </form>
+                    <button
+                      onClick={openSecurityScanner}
+                      className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white transition flex items-center justify-center gap-1.5"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      OPEN SCANNER
+                    </button>
                   )}
 
                   <div className="flex items-center justify-between text-[10px] pt-1 border-t border-red-500/30 text-red-300">
@@ -167,7 +148,7 @@ export function NotificationPanel() {
                       CHECK-IN VERIFIED • PENALTY AVERTED
                     </div>
                   ) : !isAtSecurityLocation ? (
-                    <div className="text-[10px] text-red-200">Move into the security geofence to receive the question.</div>
+                    <div className="text-[10px] text-red-200">Move into the checkpoint area to open the scanner.</div>
                   ) : null}
                 </div>
               ) : (

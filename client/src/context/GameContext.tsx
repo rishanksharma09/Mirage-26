@@ -110,6 +110,11 @@ interface GameContextType {
   devTargets: HeistTarget[];
   simulatedTarget: HeistTarget | null;
   setSimulatedTarget: (target: HeistTarget | null) => void;
+  /** Test mode: pretend to stand at the running security scan's location. */
+  simulateAtSecurityScan: boolean;
+  setSimulateAtSecurityScan: (on: boolean) => void;
+  /** Live connection to the server (needed for nearby and security checks). */
+  socketConnected: boolean;
 
   // Notifications
   dismissNotification: (id: string) => void;
@@ -124,6 +129,10 @@ interface GameContextType {
   arTarget: HeistTarget | null;
   openAR: (target: HeistTarget) => void;
   closeAR: () => void;
+  /** Camera view showing the security scanner (player is inside the scan area). */
+  securityScannerOpen: boolean;
+  openSecurityScanner: () => void;
+  closeSecurityScanner: () => void;
 }
 
 export interface GameNotification {
@@ -203,6 +212,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // Security scan: started/ended by the server; "active" until security:ended or the deadline
   const [securityScan, setSecurityScan] = useState<SecurityScanEvent>(NO_SCAN);
+  const securityScanRef = useRef(securityScan);
+  securityScanRef.current = securityScan;
+  // Set below; lets socket handlers trigger a nearby check without depending on its definition order
+  const checkNearbyRef = useRef<(force?: boolean) => void>(() => {});
   const [securityNearby, setSecurityNearby] = useState<SecurityNearbyResult>({ scan: null, distanceMeters: null });
 
   // Notifications
@@ -223,9 +236,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Test mode
   const [devTargets, setDevTargets] = useState<HeistTarget[]>([]);
   const [simulatedTarget, setSimulatedTarget] = useState<HeistTarget | null>(null);
+  const [simulateAtSecurityScan, setSimulateAtSecurityScan] = useState(false);
 
   // AR & Panel states
   const [arTarget, setArTarget] = useState<HeistTarget | null>(null);
+  const [securityScannerOpen, setSecurityScannerOpen] = useState(false);
   const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
 
   // ── Notifications ──────────────────────────────────────────────────
@@ -291,6 +306,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setSimulatedTarget(null);
     setServerNearby(null);
     setArTarget(null);
+    setSecurityScannerOpen(false);
     setIsNotificationPanelOpen(false);
     knownCollectionsRef.current = null;
     ownCollectionsRef.current = new Set();
@@ -370,6 +386,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setSecurityNearby({ scan: null, distanceMeters: null });
       // The server resets every team to "not cleared" when a new scan starts
       setTeamState((prev) => (prev ? { ...prev, team: { ...prev.team, securityScanCleared: false } } : prev));
+      // Ask right away whether we're already inside the scan area
+      securityScanRef.current = scan;
+      setTimeout(() => checkNearbyRef.current(true), 0);
       addNotification({
         type: 'security',
         title: 'SECURITY SCAN INITIATED',
@@ -439,6 +458,25 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // ── Nearby detection (server decides; object locations stay secret) ──
   const geoRef = useRef(geo);
   geoRef.current = geo;
+
+  // Position sent for server checks: real GPS, or (test mode) the running scan's own location
+  const simulateSecurityRef = useRef(simulateAtSecurityScan);
+  simulateSecurityRef.current = simulateAtSecurityScan;
+  const checkPositionRef = useRef(() => ({ latitude: null as number | null, longitude: null as number | null }));
+  checkPositionRef.current = () => {
+    const scan = securityScanRef.current;
+    if (simulateSecurityRef.current && scan.active) return { latitude: scan.latitude, longitude: scan.longitude };
+    return { latitude: geoRef.current.latitude, longitude: geoRef.current.longitude };
+  };
+
+  // Test-mode checkpoint simulation: check immediately when switched on; turn off when the scan ends
+  useEffect(() => {
+    if (simulateAtSecurityScan) checkNearbyRef.current(true);
+  }, [simulateAtSecurityScan]);
+  useEffect(() => {
+    if (!securityScan.active) setSimulateAtSecurityScan(false);
+  }, [securityScan.active]);
+
   const collectedCount = team?.collectedTargetIds.length ?? 0;
 
   // Ask only when the player has moved NEARBY_MOVE_METERS or NEARBY_MAX_AGE_MS has passed,
@@ -448,7 +486,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const checkNearby = useCallback((force = false) => {
     const socket = socketRef.current;
-    const { latitude, longitude } = geoRef.current;
+    const { latitude, longitude } = checkPositionRef.current();
     if (!socket?.connected || latitude === null || longitude === null) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     if (checkInFlight.current) return;
@@ -458,7 +496,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (
       !force &&
       last &&
-      now - last.at < NEARBY_MAX_AGE_MS &&
+      // 1 s margin so the periodic re-check (every NEARBY_MAX_AGE_MS) is never skipped by timer jitter
+      now - last.at < NEARBY_MAX_AGE_MS - 1000 &&
       calculateDistanceMeters(last.lat, last.lon, latitude, longitude) < NEARBY_MOVE_METERS
     ) {
       return;
@@ -473,6 +512,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (!err) setServerNearby(result.target);
       });
   }, []);
+
+  checkNearbyRef.current = checkNearby;
 
   // On every GPS update (the throttle above decides whether to ask)
   useEffect(() => {
@@ -617,7 +658,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const submitSecurityAnswer = useCallback(async (answer: string) => {
     const socket = socketRef.current;
     const scan = securityNearby.scan || (securityScan.active ? securityScan : null);
-    const { latitude, longitude } = geoRef.current;
+    const { latitude, longitude } = checkPositionRef.current();
     if (!socket?.connected || !scan || latitude === null || longitude === null) {
       return { success: false, message: 'Reach the active security location first.' };
     }
@@ -629,19 +670,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
           if (err) resolve({ success: false, message: 'Security answer timed out. Try again.' });
           else {
             if (result.success) {
+              // Apply the cleared state now, so the pending banner and timer go away at once
+              if (result.state) applyState(result.state);
               setSecurityNearby({ scan: null, distanceMeters: null });
-              addNotification({ type: 'success', title: 'SECURITY SCAN CLEARED', message: result.message, duration: 5000 });
+              addNotification({ type: 'success', title: 'SECURITY SCAN DONE', message: result.message, duration: 5000 });
             }
             resolve(result);
           }
         }
       );
     });
-  }, [securityNearby.scan, securityScan, addNotification]);
+  }, [securityNearby.scan, securityScan, addNotification, applyState]);
 
   // ── Panel & AR Controls ─────────────────────────────────────────────
   const openAR = useCallback((target: HeistTarget) => setArTarget(target), []);
   const closeAR = useCallback(() => setArTarget(null), []);
+  const openSecurityScanner = useCallback(() => {
+    setArTarget(null);
+    setIsNotificationPanelOpen(false);
+    setSecurityScannerOpen(true);
+  }, []);
+  const closeSecurityScanner = useCallback(() => setSecurityScannerOpen(false), []);
   const openNotificationPanel = useCallback(() => setIsNotificationPanelOpen(true), []);
   const closeNotificationPanel = useCallback(() => setIsNotificationPanelOpen(false), []);
 
@@ -675,6 +724,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         collectionHistory,
         collectTarget,
         devTargets,
+        simulateAtSecurityScan,
+        setSimulateAtSecurityScan,
+        socketConnected,
         simulatedTarget,
         setSimulatedTarget,
         dismissNotification,
@@ -685,6 +737,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         arTarget,
         openAR,
         closeAR,
+        securityScannerOpen,
+        openSecurityScanner,
+        closeSecurityScanner,
       }}
     >
       {children}
