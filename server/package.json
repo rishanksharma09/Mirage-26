@@ -9,6 +9,7 @@
     "build": "tsc --noEmit",
     "start": "tsx src/index.ts",
     "import:portal": "tsx src/scripts/importPortal.ts",
+    "seed:teams": "tsx src/scripts/seedTeams.ts",
     "loadtest": "tsx src/scripts/loadTest.ts"
   },
   "dependencies": {

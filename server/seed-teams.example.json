@@ -1,0 +1,4 @@
+[
+  { "name": "Test Squad 1", "code": "TSQUAD1", "emails": ["player1@gmail.com", "player2@gmail.com"] },
+  { "name": "Test Squad 2", "code": "TSQUAD2", "emails": ["player3@gmail.com"] }
+]
