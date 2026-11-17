@@ -1,4 +1,5 @@
 import type { ActivePowerUp, GameClock, HotZone, SecurityScanEvent, TeamState } from '@mirage/shared';
+import { API_BASE } from '../config';
 
 /**
  * Admin API client. The admin token (server ADMIN_TOKEN) is kept in sessionStorage
@@ -26,7 +27,7 @@ export function setAdminToken(token: string | null): void {
 export class AdminAuthError extends Error {}
 
 async function adminFetch<T>(path: string, init: RequestInit = {}, token = getAdminToken()): Promise<T> {
-  const res = await fetch(`/api/admin${path}`, {
+  const res = await fetch(`${API_BASE}/admin${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -83,6 +84,7 @@ export interface StartScanInput {
   locationName: string;
   radiusMeters: number;
   timeLimitMinutes: number;
+  penaltyPoints: number;
   question: string;
   answer: string;
 }

@@ -46,7 +46,7 @@ const EMPTY_NEARBY: NearbyResult = { target: null, distanceMeters: null };
  *  - Set SOCKET_REDIS_ADAPTER=true when running several Node processes (e.g. PM2 cluster)
  *    so rooms and broadcasts span all of them.
  */
-export function initRealtime(server: http.Server, clientOrigin: string): void {
+export function initRealtime(server: http.Server, clientOrigin: string | string[]): void {
   io = new Server(server, {
     cors: { origin: clientOrigin, credentials: true },
     transports: ['websocket'], // skip HTTP long-polling: fewer requests per player

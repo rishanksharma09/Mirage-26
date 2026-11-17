@@ -108,7 +108,7 @@ export function LeaderboardPage() {
                       )}
                       {entry.securityScanCleared && (
                         <span className={`flex items-center gap-0.5 font-bold ${isMe ? '' : 'text-mirage-success'}`}>
-                          <ShieldCheck className="w-2.5 h-2.5" /> CLEARED
+                          <ShieldCheck className="w-2.5 h-2.5" /> SCAN CLEARED
                         </span>
                       )}
                     </div>

@@ -20,6 +20,7 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
     longitude: '',
     radiusMeters: '30',
     timeLimitMinutes: String(GAME_CONSTANTS.SECURITY_SCAN.WINDOW_MINUTES),
+    penaltyPoints: String(GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS),
     question: '',
     answer: '',
   });
@@ -66,6 +67,7 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
       longitude: Number(form.longitude),
       radiusMeters: Number(form.radiusMeters),
       timeLimitMinutes: Number(form.timeLimitMinutes),
+      penaltyPoints: Number(form.penaltyPoints),
       question: form.question.trim(),
       answer: form.answer.trim(),
     };
@@ -75,13 +77,16 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
       return setError('Latitude and longitude are required.');
     }
     if (!(input.radiusMeters > 0) || !(input.timeLimitMinutes > 0)) return setError('Radius and time limit must be positive.');
+    if (form.penaltyPoints.trim() === '' || !Number.isInteger(input.penaltyPoints) || input.penaltyPoints < 0) {
+      return setError('Penalty must be a whole number of 0 or more.');
+    }
 
     const ok = window.confirm(
       `Start the security scan now?\n\n` +
         `Location: ${input.locationName} (radius ${input.radiusMeters} m)\n` +
         `Time limit: ${input.timeLimitMinutes} min\n` +
         `Check-in: ${input.question ? 'tap the scanner, then answer the question' : 'tap the scanner (no question)'}\n` +
-        `Every team that doesn't clear it loses ${GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS} points.\n\n` +
+        `Every team that doesn't clear it loses ${input.penaltyPoints} points.\n\n` +
         `All players are alerted immediately.`
     );
     if (!ok) return;
@@ -162,6 +167,10 @@ export function ScanPanel({ activeScan, clearedCount, totalTeams, onChanged }: P
             <input className={inputClass} value={form.timeLimitMinutes} onChange={set('timeLimitMinutes')} inputMode="decimal" />
           </Field>
         </div>
+
+        <Field label="Penalty if not cleared (points)" hint="Taken from every team that hasn't cleared the scan when the timer hits 0. Use 0 for no penalty.">
+          <input className={inputClass} value={form.penaltyPoints} onChange={set('penaltyPoints')} inputMode="numeric" />
+        </Field>
 
         <Field label="Question (optional)" hint="Leave question and answer empty: players just tap the scanner at the location.">
           <input className={inputClass} value={form.question} onChange={set('question')} placeholder="e.g. What colour is the door?" />

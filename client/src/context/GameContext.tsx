@@ -32,6 +32,7 @@ import {
 } from '../services/api';
 import { connectSocket, GameSocket } from '../services/socket';
 import { useGeolocation, GeoPosition, calculateDistanceMeters } from '../utils/useGeolocation';
+import { playNotificationSound } from '../utils/notificationSound';
 
 // ── Collection history item ──────────────────────────────────────────
 export interface CollectionRecord {
@@ -270,6 +271,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       timestamp: Date.now(),
     };
     setNotifications((prev) => [notif, ...prev]);
+    playNotificationSound();
 
     if (n.duration) {
       setTimeout(() => {

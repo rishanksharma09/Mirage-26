@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import {
-  GAME_CONSTANTS,
   SecurityAnswerResult,
   SecurityNearbyResult,
   SecurityScanEvent,
@@ -32,6 +31,8 @@ export interface StartSecurityScanInput {
   locationName: string;
   radiusMeters: number;
   timeLimitMinutes: number;
+  /** Points taken from every team that hasn't cleared the scan by the deadline. */
+  penaltyPoints: number;
   question: string;
   answer: string;
 }
@@ -123,7 +124,7 @@ export async function startSecurityScan(input: StartSecurityScanInput): Promise<
     startedAt: now,
     deadline: now + input.timeLimitMinutes * 60_000,
     reportingWindowMinutes: input.timeLimitMinutes,
-    penaltyPoints: GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS,
+    penaltyPoints: input.penaltyPoints,
     question: input.question.trim(),
     answer: input.answer.trim(),
   };

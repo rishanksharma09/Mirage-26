@@ -6,7 +6,8 @@ import {
   GameClock,
 } from '@mirage/shared';
 
-const API_BASE = '/api';
+import { API_BASE } from '../config';
+
 const TOKEN_KEY = 'mirage_session_token';
 
 // ── Session token ────────────────────────────────────────────────────

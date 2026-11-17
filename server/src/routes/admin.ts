@@ -25,7 +25,7 @@ import { getGameClock, startGame, extendGame, endGame, resetGame, GameClockError
 import { startHotZone, endHotZone, getActiveHotZone, objectsInside } from '../services/hotZone.js';
 import { warmCollectedCache } from '../services/collectedCache.js';
 import { clearAllWrongAnswers } from '../services/answerLimiter.js';
-import { GameClock } from '@mirage/shared';
+import { GameClock, GAME_CONSTANTS } from '@mirage/shared';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -142,12 +142,18 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
     radiusMeters,
     timeLimit,
     timeLimitMinutes,
+    penaltyPoints,
     question,
     answer,
   } = req.body || {};
 
   const scanRadius = radiusMeters ?? radius;
   const limitMinutes = timeLimitMinutes ?? timeLimit;
+  // Optional: falls back to the default penalty when not given
+  const penalty =
+    penaltyPoints === undefined || penaltyPoints === null || penaltyPoints === ''
+      ? GAME_CONSTANTS.SECURITY_SCAN.PENALTY_POINTS
+      : Number(penaltyPoints);
   // Question and answer are optional: leave both empty for a tap-the-scanner check-in.
   const questionText = typeof question === 'string' ? question.trim() : '';
   const answerText = typeof answer === 'string' ? answer.trim() : '';
@@ -171,6 +177,10 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
     res.status(400).json({ success: false, error: 'Give both a question and an answer, or leave both empty.' });
     return;
   }
+  if (!Number.isInteger(penalty) || penalty < 0 || penalty > 100000) {
+    res.status(400).json({ success: false, error: 'penaltyPoints must be a whole number of 0 or more.' });
+    return;
+  }
 
   try {
     const scan = await startSecurityScan({
@@ -179,6 +189,7 @@ adminRouter.post('/security-scan', async (req: Request, res: Response) => {
       locationName,
       radiusMeters: Number(scanRadius),
       timeLimitMinutes: Number(limitMinutes),
+      penaltyPoints: penalty,
       question: questionText,
       answer: answerText,
     });
