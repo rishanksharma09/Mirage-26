@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;500;700;800&family=Special+Elite&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -15,9 +15,9 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: #06080d;
-  color: #e2e8f0;
-  font-family: 'Inter', system-ui, sans-serif;
+  background-color: #121110;
+  color: #edE6d6;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: none;
@@ -32,40 +32,134 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e2740;
-  border-radius: 4px;
+  background: #3a3631;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b82f6;
+  background: #b3261e;
 }
 
-/* Utility Classes */
 @layer components {
+  /* Legacy names kept so nothing breaks: now solid ink panels, no blur */
   .glass {
-    background: rgba(15, 19, 32, 0.7);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(30, 39, 64, 0.6);
+    background: rgba(18, 17, 16, 0.92);
+    border: 1px solid #3a3631;
   }
-
   .glass-strong {
-    background: rgba(15, 19, 32, 0.9);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid rgba(30, 39, 64, 0.8);
+    background: #121110;
+    border: 1px solid #3a3631;
+  }
+  .text-gradient {
+    color: #ede6d6;
   }
 
-  .text-gradient {
-    background: linear-gradient(135deg, #3b82f6, #60a5fa);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+  /* ── Case File pieces ─────────────────────────────── */
+  /* A sheet of paper on the dark desk */
+  .paper {
+    background: #ede6d6;
+    color: #1b1a17;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.35);
+  }
+  /* Tiny spaced-out label, e.g. "VAULT CLOSES IN" */
+  .label {
+    font-size: 10px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: #9c9483;
+  }
+  .paper .label {
+    color: #5e574a;
+  }
+  /* Rubber stamp: red outlined block letters, tilted */
+  .stamp {
+    display: inline-block;
+    border: 3px solid currentColor;
+    padding: 2px 12px;
+    font-family: Anton, Impact, sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transform: rotate(-14deg);
+    opacity: 0.92;
+  }
+  /* Masking tape strip on top of a card */
+  .tape {
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    width: 72px;
+    height: 20px;
+    margin-left: -36px;
+    background: rgba(207, 198, 174, 0.92);
+    transform: rotate(-3deg);
+  }
+  /* Black redaction bar */
+  .redacted {
+    background: #1b1a17;
+    color: transparent;
+    user-select: none;
+  }
+  /* Yellow/black hazard stripe */
+  .hazard {
+    background: repeating-linear-gradient(-45deg, #121110 0 14px, #e8b23a 14px 28px);
+  }
+  /* Buttons */
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    padding: 0 1rem;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    transition: transform 0.1s, background-color 0.15s, opacity 0.15s;
+  }
+  .btn:active {
+    transform: translateY(1px) scale(0.99);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+  }
+  .btn-alarm {
+    background: #b3261e;
+    color: #fff6ec;
+  }
+  .btn-alarm:hover {
+    background: #9e2019;
+  }
+  .btn-ink {
+    background: #1b1a17;
+    color: #ede6d6;
+  }
+  .btn-ink:hover {
+    background: #000;
+  }
+  .btn-paper {
+    background: #ede6d6;
+    color: #1b1a17;
+  }
+  .btn-paper:hover {
+    background: #fff;
+  }
+  .btn-ghost {
+    background: transparent;
+    color: #ede6d6;
+    border: 1px solid #4a453e;
+  }
+  .btn-ghost:hover {
+    border-color: #ede6d6;
+  }
+  .rule-dashed {
+    border-color: #3a3631;
+    border-style: dashed;
   }
 }
 
 /* Safe area for iOS */
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .pb-safe {
-    padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }

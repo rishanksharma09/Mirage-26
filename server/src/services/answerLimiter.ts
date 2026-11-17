@@ -33,3 +33,16 @@ export async function recordWrongAnswer(teamId: string, targetId: string): Promi
     return null;
   }
 }
+
+/** Removes every wrong-answer counter (used when all progress is reset). */
+export async function clearAllWrongAnswers(): Promise<number> {
+  if (!isRedisReady()) return 0;
+  let cursor = '0';
+  let removed = 0;
+  do {
+    const [next, keys] = await redis.scan(cursor, 'MATCH', REDIS_KEYS.WRONG_ANSWERS('*', '*'), 'COUNT', 500);
+    cursor = next;
+    if (keys.length) removed += await redis.del(...keys);
+  } while (cursor !== '0');
+  return removed;
+}

@@ -165,6 +165,30 @@ async function loadWithStartingClue(client: PoolClient, teamRow: any): Promise<T
 
 class TeamService {
   /** Resets the per-event scan flag when an admin starts a new scan. */
+  /**
+   * Resets every team's progress in one transaction: score 0, no collections, no clues,
+   * no score adjustments, scan status cleared, then a fresh starting clue for each team.
+   * Teams, members and registrations are kept. Returns the ids of the teams reset.
+   */
+  public async resetAllProgress(): Promise<string[]> {
+    return withTransaction(async (client) => {
+      // Lock all team rows so no collection can slip in half-way through the reset
+      const teams = await client.query(`SELECT id FROM teams ORDER BY id FOR UPDATE`);
+      await client.query(`DELETE FROM collections`);
+      await client.query(`DELETE FROM team_clues`);
+      await client.query(`DELETE FROM score_adjustments`);
+      await client.query(
+        `UPDATE teams SET score = 0, score_reached_at = NULL, security_scan_cleared = FALSE, last_active_at = NOW()`
+      );
+      const allTargets = targetService.getAllTargets();
+      for (const row of teams.rows) {
+        const [startingClue] = ensureStartingClue([], allTargets, []);
+        if (startingClue) await insertClue(client, row.id, startingClue);
+      }
+      return teams.rows.map((r: any) => r.id as string);
+    });
+  }
+
   public async resetSecurityScanStatus(): Promise<void> {
     await query(`UPDATE teams SET security_scan_cleared = FALSE`, []);
   }

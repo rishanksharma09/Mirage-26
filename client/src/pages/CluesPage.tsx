@@ -1,23 +1,24 @@
-import { FileText, MapPin, CheckCircle2, Sparkles, Lock, Link2, ScanLine } from 'lucide-react';
+import { Lock, Sparkles } from 'lucide-react';
 import { MAX_ACTIVE_CLUES } from '@mirage/shared';
 import { useGame, ClueView } from '../context/GameContext';
-import { RarityBadge, EmptyState, PageTransition } from '../components/ui/shared';
+import { RarityBadge, EmptyState, PageTransition, PageHeader } from '../components/ui/shared';
 
 const pad = (n: number) => n.toString().padStart(2, '0');
 const NO_HINT = 'No hint for this one. Explore the campus!';
+// Slight, stable tilt per card so the board looks pinned by hand
+const TILTS = ['-rotate-1', 'rotate-[0.8deg]', '-rotate-[0.6deg]', 'rotate-[0.4deg]'];
 
 function ClueOrigin({ clue }: { clue: ClueView }) {
   return (
-    <div className="text-[10px] text-mirage-textMuted flex items-center gap-1">
-      <Link2 className="w-3 h-3" />
-      <span>
-        {clue.source ? (
-          <>Unlocked from <strong className="text-mirage-textSecondary">{clue.source.model?.name}</strong></>
-        ) : (
-          'Starting clue'
-        )}
-      </span>
-    </div>
+    <span>
+      {clue.source ? (
+        <>
+          From <strong className="font-bold">{clue.source.model?.name}</strong>
+        </>
+      ) : (
+        'Starting lead'
+      )}
+    </span>
   );
 }
 
@@ -25,42 +26,28 @@ function ClueOrigin({ clue }: { clue: ClueView }) {
  * An active clue shows only the location hint. The place's name and the object's
  * question stay hidden: the question appears when the team finds the object in AR.
  */
-function ActiveClueCard({ clue }: { clue: ClueView }) {
+function ActiveClueCard({ clue, index }: { clue: ClueView; index: number }) {
   const { hint } = clue;
+  const rare = hint.rarity === 'rare';
 
   return (
-    <div className="bg-mirage-surface rounded-2xl p-5 border border-mirage-border shadow-card relative overflow-hidden space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <span className="w-2 h-2 rounded-full bg-mirage-accent animate-pulse" />
-          <span className="text-[10px] font-black tracking-widest uppercase text-mirage-accent">
-            ACTIVE CLUE #{pad(clue.number)}
-          </span>
-        </div>
+    <article className={`paper relative p-4 pt-5 space-y-3 ${TILTS[index % TILTS.length]} ${rare ? 'border-t-[6px] border-loot' : ''}`}>
+      {!rare && <span className="tape" aria-hidden="true" />}
+      <div className="flex items-center justify-between gap-2">
+        <span className={`label !tracking-[0.2em] font-bold ${rare ? '!text-loot-dark' : ''}`}>EXHIBIT #{pad(clue.number)}</span>
         <RarityBadge rarity={hint.rarity} showPoints={hint.points} />
       </div>
 
-      <div className="p-4 rounded-xl bg-mirage-bgAlt border-l-2 border-l-amber-400 border-y border-r border-mirage-border space-y-1.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-          <MapPin className="w-3.5 h-3.5" />
-          <span>LOCATION HINT</span>
-        </div>
-        <p className="text-sm text-slate-100 font-medium leading-relaxed italic">"{hint.hint || NO_HINT}"</p>
-      </div>
+      <p className="font-type text-[17px] leading-[1.35] text-ink">{hint.hint || NO_HINT}</p>
 
-      <div className="space-y-1.5">
+      <div className="pt-2 border-t border-dashed border-paper-line flex items-center justify-between gap-2 text-[10px] tracking-[0.1em] uppercase text-ink-muted">
         <ClueOrigin clue={clue} />
-        <div className="text-[10px] text-mirage-textMuted flex items-center gap-1">
-          <ScanLine className="w-3 h-3" />
-          <span>Find the place, then open the object in AR to get its question.</span>
-        </div>
+        <span className="text-right">
+          Target: <strong className="font-bold text-ink">{hint.modelName}</strong>
+        </span>
       </div>
-
-      <div className="flex items-center justify-between text-[11px] pt-1 text-mirage-textMuted border-t border-mirage-border/60">
-        <span>Awaiting 3D Relic:</span>
-        <span className="font-semibold text-mirage-text">{hint.modelName}</span>
-      </div>
-    </div>
+      <div className="text-[10px] text-ink-muted">Find the place, then open the object in AR to get its question.</div>
+    </article>
   );
 }
 
@@ -68,30 +55,25 @@ function ActiveClueCard({ clue }: { clue: ClueView }) {
 function CollectedClueCard({ clue }: { clue: ClueView }) {
   const { hint, found } = clue;
   return (
-    <div className="bg-mirage-surface rounded-xl p-3.5 border border-mirage-border space-y-2 opacity-75">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2 min-w-0">
-          <span className="text-[10px] font-mono font-bold text-mirage-accent">#{pad(clue.number)}</span>
-          <span className="text-xs font-bold text-mirage-text truncate">{found?.location ?? 'Found'}</span>
-        </div>
-        <div className="flex items-center space-x-2 shrink-0">
-          <RarityBadge rarity={hint.rarity} />
-          <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" />
-            COLLECTED
-          </span>
-        </div>
+    <article className="relative bg-paper-dark text-ink p-3.5 space-y-1.5 overflow-hidden">
+      <div className="flex items-center justify-between gap-2">
+        <span className="label !tracking-[0.2em]">#{pad(clue.number)}</span>
+        <RarityBadge rarity={hint.rarity} />
       </div>
-
-      <p className="text-[11px] text-mirage-textMuted line-clamp-2 italic leading-relaxed">"{hint.hint || NO_HINT}"</p>
-
-      <div className="text-[10px] text-mirage-textSecondary flex items-center justify-between pt-1 border-t border-mirage-border/40">
+      <div className="font-display text-xl uppercase leading-tight pr-24 truncate">{found?.location ?? 'Found'}</div>
+      <p className="font-type text-[13px] text-ink-muted line-clamp-2 line-through decoration-paper-line pr-16">
+        {hint.hint || NO_HINT}
+      </p>
+      <div className="text-[10px] uppercase tracking-[0.1em] text-ink-muted flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-paper-line">
         <ClueOrigin clue={clue} />
         <span>
-          Captured: <strong className="text-slate-200">{hint.modelName}</strong>
+          Captured: <strong className="font-bold text-ink">{hint.modelName}</strong>
         </span>
       </div>
-    </div>
+      <span className="stamp absolute right-3 top-7 text-alarm text-[22px]" aria-label="Collected">
+        SECURED
+      </span>
+    </article>
   );
 }
 
@@ -102,72 +84,84 @@ export function CluesPage() {
   const active = [...activeClues].reverse();
   const collected = clues.filter((c) => c.clue.status === 'collected').reverse();
   const allObjectsCollected = !!team && totalTargets > 0 && team.collectedTargetIds.length >= totalTargets;
+  const openSlots = Math.max(0, MAX_ACTIVE_CLUES - activeClues.length);
 
   return (
     <PageTransition>
-      <div className="space-y-4 pb-6">
-        <div className="flex items-center justify-between pt-1 pb-1">
-          <div className="flex items-center space-x-2">
-            <FileText className="w-5 h-5 text-mirage-accent" />
-            <h1 className="text-lg font-display font-bold text-mirage-text">Clues & Field Intel</h1>
-          </div>
-          <span className="text-[10px] font-semibold text-mirage-textMuted uppercase tracking-wider px-2 py-0.5 rounded bg-mirage-surface border border-mirage-border">
-            {activeClues.length}/{MAX_ACTIVE_CLUES} ACTIVE
-          </span>
-        </div>
+      <div className="space-y-5 pb-6">
+        <PageHeader
+          file="FILE 02"
+          title="Evidence Board"
+          right={
+            <>
+              {activeClues.length} OF {MAX_ACTIVE_CLUES}
+              <br />
+              LEADS
+            </>
+          }
+        />
 
         {activeClues.length >= MAX_ACTIVE_CLUES && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 leading-relaxed">
-            Clue slots full. Objects you find still earn points, but new clues unlock only after you solve one of these.
+          <div className="border-l-4 border-hot bg-mirage-surface px-3 py-2.5 text-[11px] text-mirage-textSecondary leading-relaxed">
+            <strong className="text-hot">SLOTS FULL.</strong> Objects you find still earn points, but new leads unlock only after you
+            solve one of these.
           </div>
         )}
 
         {gameStatus === 'not_started' ? (
           <EmptyState
-            icon={<Lock className="w-6 h-6 text-mirage-accent" />}
-            title="Clues Locked"
-            description="Your clues unlock the moment the organisers start the heist."
+            icon={<Lock className="w-7 h-7" />}
+            title="Classified"
+            description="Your leads are declassified the moment the organisers start the heist."
           />
         ) : active.length > 0 ? (
-          <div className="space-y-3">
-            {active.map((clue) => (
-              <ActiveClueCard key={clue.clue.targetId} clue={clue} />
+          <div className="space-y-5 pt-2">
+            {active.map((clue, i) => (
+              <ActiveClueCard key={clue.clue.targetId} clue={clue} index={i} />
             ))}
+            {!allObjectsCollected &&
+              Array.from({ length: openSlots }).map((_, i) => (
+                <div
+                  key={`slot-${i}`}
+                  className="border border-dashed border-mirage-borderLight min-h-[64px] flex items-center justify-center text-center px-4 text-[10px] tracking-[0.2em] text-mirage-textMuted"
+                >
+                  SLOT OPEN · SECURE ANY TARGET TO DRAW A NEW LEAD
+                </div>
+              ))}
           </div>
         ) : allObjectsCollected ? (
           <EmptyState
-            icon={<Sparkles className="w-6 h-6 text-mirage-accent" />}
-            title="All Objects Secured!"
-            description="Your team has collected every object on campus."
+            icon={<Sparkles className="w-7 h-7" />}
+            title="Vault cleaned out"
+            description="Your crew has secured every object on campus."
           />
         ) : (
           <EmptyState
-            icon={<Sparkles className="w-6 h-6 text-mirage-accent" />}
-            title="No Active Clues"
+            icon={<Sparkles className="w-7 h-7" />}
+            title="No active leads"
             description="Keep exploring campus. Any object you find still counts."
           />
         )}
 
-        <div className="space-y-2.5 pt-2">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-black uppercase tracking-wider text-mirage-textMuted">Collected Clues</h2>
-            <span className="text-[10px] text-mirage-textMuted font-mono">{collected.length} SOLVED</span>
+        <section className="space-y-3 pt-2">
+          <div className="flex items-center justify-between border-b border-dashed border-mirage-border pb-2">
+            <h2 className="label !text-mirage-text">CLOSED CASES</h2>
+            <span className="label">{collected.length} SOLVED</span>
           </div>
 
           {collected.length === 0 ? (
-            <div className="bg-mirage-surface rounded-xl p-6 text-center border border-mirage-border">
-              <Lock className="w-8 h-8 mx-auto text-mirage-textMuted mb-2 opacity-60" />
-              <div className="text-xs font-semibold text-mirage-textSecondary">No clues solved yet</div>
-              <p className="text-[10px] text-mirage-textMuted mt-0.5">Find a clue's object in AR and it will move here.</p>
+            <div className="border border-dashed border-mirage-borderLight p-6 text-center">
+              <div className="font-display text-lg uppercase text-mirage-textSecondary">Nothing solved yet</div>
+              <p className="font-type text-[13px] text-mirage-textMuted mt-1">Find a lead's object in AR and it will be filed here.</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {collected.map((clue) => (
                 <CollectedClueCard key={clue.clue.targetId} clue={clue} />
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </PageTransition>
   );

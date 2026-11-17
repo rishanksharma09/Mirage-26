@@ -164,3 +164,9 @@ export async function startHotZone(input: StartHotZoneInput): Promise<HotZone> {
 export async function endHotZone(): Promise<void> {
   await adminFetch('/hotzone/end', { method: 'POST' });
 }
+
+// ── Reset all progress ─────────────────────────────────────────────────
+/** Every team back to 0 points, no objects, a fresh starting clue. Teams and players are kept. */
+export async function resetAllProgress(): Promise<{ teamsReset: number }> {
+  return adminFetch('/reset-progress', { method: 'POST', body: JSON.stringify({ confirm: 'RESET' }) });
+}

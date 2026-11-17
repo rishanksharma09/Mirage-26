@@ -5,6 +5,8 @@ export interface GeoPosition {
   longitude: number | null;
   accuracy: number | null;
   error: string | null;
+  /** The player blocked location access for this site. */
+  permissionDenied: boolean;
   timestamp: number | null;
 }
 
@@ -14,8 +16,27 @@ export function useGeolocation(watch: boolean = true) {
     longitude: null,
     accuracy: null,
     error: null,
+    permissionDenied: false,
     timestamp: null,
   });
+  // Bumped to restart watching (e.g. after the player allows location in settings)
+  const [attempt, setAttempt] = useState(0);
+
+  // If the browser can tell us, restart as soon as location is allowed again
+  useEffect(() => {
+    let status: PermissionStatus | null = null;
+    const onChange = () => {
+      if (status?.state === 'granted' || status?.state === 'prompt') setAttempt((a) => a + 1);
+    };
+    navigator.permissions
+      ?.query({ name: 'geolocation' as PermissionName })
+      .then((s) => {
+        status = s;
+        s.addEventListener('change', onChange);
+      })
+      .catch(() => {});
+    return () => status?.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -32,6 +53,7 @@ export function useGeolocation(watch: boolean = true) {
         longitude: pos.coords.longitude,
         accuracy: pos.coords.accuracy,
         error: null,
+        permissionDenied: false,
         timestamp: pos.timestamp,
       });
     };
@@ -40,6 +62,7 @@ export function useGeolocation(watch: boolean = true) {
       setPosition((prev) => ({
         ...prev,
         error: err.message || 'Unable to retrieve location.',
+        permissionDenied: err.code === err.PERMISSION_DENIED,
       }));
     };
 
@@ -55,7 +78,7 @@ export function useGeolocation(watch: boolean = true) {
     } else {
       navigator.geolocation.getCurrentPosition(handleSuccess, handleError, options);
     }
-  }, [watch]);
+  }, [watch, attempt]);
 
   return position;
 }

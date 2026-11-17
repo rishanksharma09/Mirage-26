@@ -1,16 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Bell,
-  X,
-  ShieldAlert,
-  ShieldCheck,
-  Zap,
-  CheckCircle2,
-  AlertTriangle,
-  Radio,
-  Trash2,
-} from 'lucide-react';
+import { X, ShieldAlert, ShieldCheck, Zap, CheckCircle2, AlertTriangle, Radio, Trash2 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { formatTime } from './ui/shared';
 
@@ -48,208 +38,179 @@ export function NotificationPanel() {
   const isScanCleared = team?.securityScanCleared || false;
   const isAtSecurityLocation = !!securityNearby.scan;
 
+  const iconMap = {
+    security: <ShieldAlert className="w-4 h-4 text-mirage-accent" />,
+    powerup: <Zap className="w-4 h-4 text-loot" />,
+    success: <CheckCircle2 className="w-4 h-4 text-mirage-success" />,
+    warning: <AlertTriangle className="w-4 h-4 text-hot" />,
+    info: <Radio className="w-4 h-4 text-mirage-textSecondary" />,
+  };
+  const edgeMap = {
+    security: 'border-l-alarm-bright',
+    powerup: 'border-l-loot',
+    success: 'border-l-mirage-success',
+    warning: 'border-l-hot',
+    info: 'border-l-mirage-borderLight',
+  };
+
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-sm animate-fade-in font-mono select-none">
+      <div className="fixed inset-0 z-50 flex justify-end bg-black/80 animate-fade-in select-none">
         <motion.div
+          role="dialog"
+          aria-label="Notifications"
           initial={{ x: '100%' }}
           animate={{ x: 0 }}
           exit={{ x: '100%' }}
           transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-          className="relative w-full max-w-sm h-full bg-mirage-surface border-l border-mirage-border shadow-2xl flex flex-col justify-between overflow-hidden"
+          className="relative w-full max-w-sm h-full bg-mirage-bg border-l border-mirage-border flex flex-col justify-between overflow-hidden"
         >
-          {/* Top Header */}
-          <div className="p-4 border-b border-mirage-border flex items-center justify-between glass-strong">
-            <div className="flex items-center space-x-2">
-              <div className="p-2 rounded-xl bg-mirage-accent/15 border border-mirage-accent/30 text-mirage-accent">
-                <Bell className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-display font-black text-slate-100">
-                  Tactical Wire
-                </h2>
-                <div className="text-[10px] text-mirage-textMuted uppercase tracking-wider">
-                  {notifications.length} TRANSMISSIONS
-                </div>
-              </div>
+          {/* Header */}
+          <div className="px-4 pt-5 pb-3 border-b border-dashed border-mirage-border flex items-end justify-between">
+            <div>
+              <div className="label">INTERCEPTED TRANSMISSIONS</div>
+              <h2 className="font-display text-[30px] leading-tight tracking-wide">THE WIRE</h2>
+              <div className="label">{notifications.length} MESSAGES</div>
             </div>
-
             <button
               onClick={closeNotificationPanel}
-              className="p-1.5 rounded-xl bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white transition"
+              aria-label="Close"
+              className="w-11 h-11 flex items-center justify-center border border-mirage-border text-mirage-text hover:border-paper transition"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {/* 1. MID-GAME SECURITY SCAN CARD (HIGH PRIORITY) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-mirage-textMuted uppercase tracking-wider flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
-                  MUSTER PROTOCOL (MID-GAME SCAN)
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto p-4 space-y-5">
+            {/* 1. Security scan (high priority) */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="label flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-mirage-accent" />
+                  SECURITY SWEEP
                 </span>
                 {securityScan.active && (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 font-bold animate-pulse">
-                    ACTIVE
-                  </span>
+                  <span className="text-[9px] px-1.5 py-0.5 bg-alarm text-[#FFF6EC] font-bold tracking-[0.15em] animate-pulse">ACTIVE</span>
                 )}
               </div>
 
               {securityScan.active ? (
-                <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/40 shadow-alert space-y-3 relative overflow-hidden">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-red-400 block">
-                        SURPRISE SECURITY SCAN
+                <div className={`overflow-hidden ${isScanCleared ? 'paper' : 'bg-alarm text-[#FFF6EC]'}`}>
+                  {!isScanCleared && <div className="hazard h-2" aria-hidden="true" />}
+                  <div className="p-4 space-y-3 relative">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className={`text-[10px] font-bold tracking-[0.2em] block ${isScanCleared ? 'text-ink-muted' : ''}`}>
+                          CHECKPOINT
+                        </span>
+                        <h3 className="font-display text-2xl leading-tight uppercase">{securityScan.designatedLocationName}</h3>
+                      </div>
+
+                      {isScanCleared ? (
+                        <span className="stamp !rotate-[-8deg] text-[#2F7A45] text-xl shrink-0">CLEARED</span>
+                      ) : (
+                        <div className="text-right shrink-0 border-2 border-[#FFF6EC] px-2 py-1 -rotate-3">
+                          <div className="text-[9px] font-bold tracking-[0.2em]">TIME LEFT</div>
+                          <div className="font-display text-2xl leading-none">{formatTime(scanTimeLeft)}</div>
+                        </div>
+                      )}
+                    </div>
+
+                    <p className={`font-type text-[13px] leading-snug ${isScanCleared ? 'text-ink-muted' : ''}`}>
+                      Go to {securityScan.designatedLocationName}. Once you are inside the checkpoint area, open the scanner and tap it to
+                      check in.
+                    </p>
+
+                    {isAtSecurityLocation && !isScanCleared && (
+                      <button onClick={openSecurityScanner} className="btn btn-ink w-full">
+                        <ShieldCheck className="w-4 h-4" />
+                        OPEN SCANNER
+                      </button>
+                    )}
+
+                    <div
+                      className={`flex items-center justify-between text-[10px] pt-2 border-t border-dashed ${
+                        isScanCleared ? 'border-paper-line text-ink-muted' : 'border-[#FFF6EC]/50'
+                      }`}
+                    >
+                      <span>
+                        Penalty: <strong>-{securityScan.penaltyPoints} PTS</strong>
                       </span>
-                      <h3 className="text-base font-black font-display text-white mt-0.5">
-                        {securityScan.designatedLocationName}
-                      </h3>
+                      <span>
+                        Status: <strong>{isScanCleared ? 'CLEARED' : 'PENDING'}</strong>
+                      </span>
                     </div>
 
                     {isScanCleared ? (
-                      <div className="text-right">
-                        <div className="text-lg font-black font-display text-emerald-400">DONE</div>
-                        <span className="text-[9px] text-emerald-300 uppercase">CHECKED IN</span>
+                      <div className="text-[11px] font-bold text-[#2F7A45] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        CHECK-IN VERIFIED · PENALTY AVOIDED
                       </div>
-                    ) : (
-                      <div className="text-right">
-                        <div className="text-lg font-black font-display text-red-400">{formatTime(scanTimeLeft)}</div>
-                        <span className="text-[9px] text-red-300 uppercase">DEADLINE</span>
-                      </div>
-                    )}
+                    ) : !isAtSecurityLocation ? (
+                      <div className="text-[11px]">Move into the checkpoint area to open the scanner.</div>
+                    ) : null}
                   </div>
-
-                  <p className="text-[11px] text-slate-200 leading-relaxed font-medium bg-mirage-bg/80 p-2.5 rounded-xl border border-red-500/30">
-                    📍 <strong>Directions:</strong> Go to {securityScan.designatedLocationName}. Once you are inside the checkpoint area, open the scanner and tap it to check in.
-                  </p>
-
-                  {isAtSecurityLocation && !isScanCleared && (
-                    <button
-                      onClick={openSecurityScanner}
-                      className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white transition flex items-center justify-center gap-1.5"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      OPEN SCANNER
-                    </button>
-                  )}
-
-                  <div className="flex items-center justify-between text-[10px] pt-1 border-t border-red-500/30 text-red-300">
-                    <span>Failure Penalty: <strong>-{securityScan.penaltyPoints} PTS</strong></span>
-                    <span>Status: <strong>{isScanCleared ? 'CLEARED' : 'PENDING'}</strong></span>
-                  </div>
-
-                  {isScanCleared ? (
-                    <div className="w-full py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-xs font-bold text-center flex items-center justify-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" />
-                      CHECK-IN VERIFIED • PENALTY AVERTED
-                    </div>
-                  ) : !isAtSecurityLocation ? (
-                    <div className="text-[10px] text-red-200">Move into the checkpoint area to open the scanner.</div>
-                  ) : null}
                 </div>
               ) : (
-                <div className="p-3.5 rounded-2xl bg-mirage-surfaceAlt/60 border border-mirage-border text-center space-y-2">
-                  <div className="text-xs text-mirage-textSecondary">
-                    No active emergency scan currently assigned.
-                  </div>
-                  <p className="text-[10px] text-mirage-textMuted">
-                    Game officials can initiate a surprise security scan midway through the 150-minute operation.
+                <div className="border border-dashed border-mirage-borderLight p-4 text-center space-y-1">
+                  <div className="text-xs text-mirage-textSecondary">No security sweep right now.</div>
+                  <p className="font-type text-[12px] text-mirage-textMuted">
+                    The organisers can call a surprise sweep at any point during the heist.
                   </p>
                 </div>
               )}
+            </section>
 
-            </div>
-
-            {/* 2. BROADCAST LOG */}
-            <div className="space-y-2 pt-2 border-t border-mirage-border/60">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-mirage-textMuted uppercase tracking-wider">
-                  Transmission History
-                </span>
+            {/* 2. Message log */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between border-b border-mirage-border pb-2">
+                <span className="label !text-mirage-text">LOG</span>
                 {notifications.length > 0 && (
                   <button
                     onClick={clearAllNotifications}
-                    className="text-[10px] text-mirage-textMuted hover:text-red-400 flex items-center gap-1 transition"
+                    className="min-h-[32px] text-[10px] tracking-[0.15em] text-mirage-textMuted hover:text-mirage-accent flex items-center gap-1 transition"
                   >
                     <Trash2 className="w-3 h-3" />
-                    <span>Clear</span>
+                    <span>CLEAR</span>
                   </button>
                 )}
               </div>
 
               {notifications.length === 0 ? (
-                <div className="p-6 text-center text-xs text-mirage-textMuted">
-                  Standing by for tactical campus communications.
-                </div>
+                <div className="py-8 text-center font-type text-[13px] text-mirage-textMuted">Line is quiet. Standing by.</div>
               ) : (
                 <div className="space-y-2">
-                  {notifications.map((n) => {
-                    const iconMap = {
-                      security: <ShieldAlert className="w-4 h-4 text-red-400" />,
-                      powerup: <Zap className="w-4 h-4 text-amber-400" />,
-                      success: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
-                      warning: <AlertTriangle className="w-4 h-4 text-amber-400" />,
-                      info: <Radio className="w-4 h-4 text-mirage-accent" />,
-                    };
-
-                    const borderMap = {
-                      security: 'border-red-500/40 bg-red-500/8',
-                      powerup: 'border-amber-500/40 bg-amber-500/8',
-                      success: 'border-emerald-500/30 bg-emerald-500/8',
-                      warning: 'border-amber-500/30 bg-amber-500/8',
-                      info: 'border-mirage-border bg-mirage-surfaceAlt/60',
-                    };
-
-                    return (
-                      <div
-                        key={n.id}
-                        className={`p-3 rounded-xl border ${borderMap[n.type]} space-y-1 relative group`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-1.5">
-                            {iconMap[n.type]}
-                            <span className="text-xs font-bold text-slate-100">
-                              {n.title}
-                            </span>
-                          </div>
-                          <span className="text-[9px] text-mirage-textMuted">
-                            {new Date(n.timestamp).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
+                  {notifications.map((n) => (
+                    <div key={n.id} className={`relative bg-mirage-surface border-l-4 ${edgeMap[n.type]} p-3 pr-10 space-y-1`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {iconMap[n.type]}
+                          <span className="text-xs font-bold uppercase truncate">{n.title}</span>
                         </div>
-
-                        <p className="text-[11px] text-slate-300 leading-relaxed">
-                          {n.message}
-                        </p>
-
-                        <button
-                          onClick={() => dismissNotification(n.id)}
-                          className="absolute top-2 right-2 p-1 text-mirage-textMuted hover:text-white opacity-0 group-hover:opacity-100 transition"
-                          title="Dismiss"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                        <span className="text-[9px] text-mirage-textMuted shrink-0">
+                          {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       </div>
-                    );
-                  })}
+                      <p className="text-[11px] text-mirage-textSecondary leading-relaxed">{n.message}</p>
+
+                      <button
+                        onClick={() => dismissNotification(n.id)}
+                        className="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center text-mirage-textMuted hover:text-mirage-text"
+                        aria-label="Dismiss"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
-            </div>
+            </section>
           </div>
 
-          {/* Bottom Footer Note */}
-          <div className="p-3 border-t border-mirage-border text-center text-[10px] text-mirage-textMuted bg-mirage-surfaceAlt/50">
-            MIRAGE HEIST SECURE COMM PROTOCOL
-          </div>
+          <div className="p-3 border-t border-mirage-border text-center label">MIRAGE · SECURE LINE</div>
         </motion.div>
       </div>
     </AnimatePresence>
   );
 }
-

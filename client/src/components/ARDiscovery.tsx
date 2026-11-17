@@ -1,8 +1,7 @@
 import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Sparkles,
+  Crosshair,
   X,
-  CheckCircle2,
   AlertCircle,
   HelpCircle,
   ChevronRight,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { RarityBadge } from './ui/shared';
+import { PermissionHowTo } from './PermissionGate';
 import { startCameraScene, requestOrientationPermission, ScanGuide } from './ar/cameraScene';
 
 /**
@@ -102,7 +102,7 @@ export function ARDiscovery() {
         modelScale: SCANNER_SCALE,
         question: securityQuestion || null,
         badge: (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-red-500/20 border border-red-500/40 text-red-300">
+          <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] bg-alarm text-[#FFF6EC]">
             Security
           </span>
         ),
@@ -121,6 +121,8 @@ export function ARDiscovery() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [phase, setPhase] = useState<Phase>('intro');
   const [startError, setStartError] = useState<string | null>(null);
+  // The player blocked camera access: ask them to allow it instead of opening the camera view
+  const [cameraBlocked, setCameraBlocked] = useState(false);
   // Search guidance (arrow + signal) while the thing is still hidden
   const [guide, setGuide] = useState<ScanGuide | null>(null);
 
@@ -155,6 +157,7 @@ export function ARDiscovery() {
     setMode(null);
     setPhase('intro');
     setStartError(null);
+    setCameraBlocked(false);
     setUserAnswer('');
     setAnswerError(null);
     setSuccess(null);
@@ -291,8 +294,14 @@ export function ARDiscovery() {
       if (!withCamera) setPhase('placed');
     } catch (err) {
       console.warn('[AR] Camera start failed:', err);
-      if (withCamera) {
-        setStartError('Camera unavailable or permission denied. Showing the 3D view instead.');
+      const name = (err as { name?: string } | null)?.name;
+      if (withCamera && (name === 'NotAllowedError' || name === 'SecurityError')) {
+        // Permission denied: tell the player to allow the camera (no silent fallback)
+        setMode(null);
+        setPhase('intro');
+        setCameraBlocked(true);
+      } else if (withCamera) {
+        setStartError('Camera unavailable on this device. Showing the 3D view instead.');
         await startScene(false);
       } else {
         setMode(null);
@@ -344,80 +353,91 @@ export function ARDiscovery() {
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col font-mono select-none overflow-hidden bg-[#06080d]">
+    <div className="fixed inset-0 z-50 flex flex-col select-none overflow-hidden bg-mirage-bg">
       {debugBox}
 
       {/* Camera feed + 3D canvas */}
       {mode === 'camera' && <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />}
       {showScene && <div ref={sceneRef} className="absolute inset-0" />}
 
+      {/* Viewfinder corners while searching / aiming */}
+      {showScene && (phase === 'scanning' || phase === 'placed') && <Viewfinder locked={phase === 'placed'} />}
+
       {/* Top HUD */}
-      <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between glass-strong p-3 rounded-2xl border border-mirage-border shadow-xl">
-        <div className="flex items-center space-x-2.5 min-w-0">
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isSecurity ? 'bg-red-400' : 'bg-emerald-400'}`} />
-            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isSecurity ? 'bg-red-500' : 'bg-emerald-500'}`} />
-          </span>
-          <div className="min-w-0">
-            <div className="text-[11px] font-black uppercase tracking-wider text-slate-100">
-              {isSecurity ? 'SECURITY CHECKPOINT' : 'OPTICAL SCAN'}
+      <div className="absolute top-0 left-0 right-0 z-20 bg-ink-deep/90 border-b border-mirage-border">
+        {isSecurity && <div className="hazard h-1.5" aria-hidden="true" />}
+        <div className="flex items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span
+                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                  isSecurity ? 'bg-alarm-bright' : 'bg-mirage-success'
+                }`}
+              />
+              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isSecurity ? 'bg-alarm' : 'bg-mirage-success'}`} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold tracking-[0.25em] text-mirage-text">
+                {isSecurity ? 'SECURITY CHECKPOINT' : 'OPTICAL SCAN'}
+              </div>
+              <div className="font-display text-lg leading-tight uppercase truncate">{subject.name}</div>
             </div>
-            <div className="text-[10px] text-mirage-textMuted truncate">{subject.name}</div>
           </div>
-        </div>
-        <div className="flex items-center space-x-2">
-          {subject.badge}
-          <button
-            onClick={finish}
-            aria-label="Close"
-            className="p-1.5 rounded-xl bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {subject.badge}
+            <button
+              onClick={finish}
+              aria-label="Close"
+              className="w-11 h-11 flex items-center justify-center border border-mirage-border text-mirage-text hover:border-paper"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 
       {/* 1. Intro */}
       {phase === 'intro' && (
-        <div className="relative z-10 flex-1 flex flex-col items-center justify-center p-6 text-center space-y-5">
-          <div
-            className={`w-16 h-16 rounded-2xl flex items-center justify-center shadow-glow border ${
-              isSecurity ? 'bg-red-500/15 border-red-500/40' : 'bg-mirage-accent/15 border-mirage-accent/40'
-            }`}
-          >
-            {isSecurity ? <ShieldCheck className="w-8 h-8 text-red-400" /> : <Scan className="w-8 h-8 text-mirage-accent" />}
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-lg font-display font-black text-slate-100">{subject.introTitle}</h2>
-            <p className="text-xs text-mirage-textSecondary leading-relaxed max-w-xs">{subject.introText}</p>
-          </div>
-
-          {!window.isSecureContext && (
-            <div className="w-full max-w-xs p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px]">
-              The camera only works over a secure (https://) connection. You can still use the 3D view.
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 pt-20 pb-6">
+          <div className={`paper relative w-full max-w-xs p-5 pt-6 space-y-4 -rotate-1 ${isSecurity ? 'border-t-[6px] border-alarm' : ''}`}>
+            {!isSecurity && <span className="tape" aria-hidden="true" />}
+            <div className="flex items-center gap-2">
+              {isSecurity ? <ShieldCheck className="w-5 h-5 text-alarm" /> : <Scan className="w-5 h-5" />}
+              <span className="label !tracking-[0.2em] font-bold">{isSecurity ? 'CHECKPOINT' : 'SIGNAL LOCKED'}</span>
             </div>
-          )}
+            <h2 className="font-display text-[30px] leading-none uppercase">{subject.introTitle}</h2>
+            <p className="font-type text-[14px] leading-snug text-ink-muted">{subject.introText}</p>
 
-          {startError && (
-            <div className="w-full max-w-xs p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px]">
-              {startError}
+            {!window.isSecureContext && (
+              <div className="p-2.5 border-2 border-hot text-ink text-[11px]">
+                The camera only works over a secure (https://) connection. You can still use the 3D view.
+              </div>
+            )}
+
+            {startError && <div className="p-2.5 border-2 border-hot text-ink text-[11px]">{startError}</div>}
+
+            {cameraBlocked && (
+              <div className="space-y-2" role="alert">
+                <div className="p-2.5 bg-alarm text-[#FFF6EC] text-[12px] font-bold leading-snug">
+                  Camera access is blocked. Please grant the location and camera access to play the game.
+                </div>
+                <PermissionHowTo tone="paper" />
+              </div>
+            )}
+
+            <div className="space-y-1 pt-1">
+              <button onClick={() => startScene(true)} className={`btn w-full ${isSecurity ? 'btn-alarm' : 'btn-ink'}`}>
+                <Camera className="w-4 h-4" />
+                <span>{cameraBlocked ? 'Try again' : 'Open Camera'}</span>
+              </button>
+              <button
+                onClick={() => startScene(false)}
+                className="w-full min-h-[44px] text-[11px] text-ink-muted underline underline-offset-2 flex items-center justify-center gap-1"
+              >
+                <Box className="w-3 h-3" />
+                Can't use the camera? View in 3D
+              </button>
             </div>
-          )}
-
-          <div className="w-full max-w-xs space-y-2">
-            <button
-              onClick={() => startScene(true)}
-              className={`w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98] ${
-                isSecurity ? 'bg-red-500 hover:bg-red-600' : 'bg-mirage-accent hover:bg-blue-600'
-              }`}
-            >
-              <Camera className="w-4 h-4" />
-              <span>Open Camera</span>
-            </button>
-            <button onClick={() => startScene(false)} className="w-full py-2 text-[11px] text-mirage-textMuted underline underline-offset-2">
-              <Box className="w-3 h-3 inline mr-1" />
-              Can't use the camera? View in 3D
-            </button>
           </div>
         </div>
       )}
@@ -426,34 +446,26 @@ export function ARDiscovery() {
 
       {/* 2-3. Guidance, with Exit and a backup button for tapping */}
       {hint && (
-        <div className="absolute bottom-6 left-4 right-4 z-20 space-y-2">
+        <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pb-6 space-y-2 bg-gradient-to-t from-black/80 to-transparent">
           <div
             key={hint}
-            className="animate-fade-in glass-strong p-3 rounded-xl border border-mirage-border text-center text-xs text-slate-100 pointer-events-none"
+            className="animate-fade-in bg-ink-deep/90 border border-mirage-border px-3 py-3 text-center text-[11px] font-bold tracking-[0.15em] uppercase text-mirage-text pointer-events-none"
           >
             {phase === 'scanning' && <Scan className="w-4 h-4 inline mr-1.5 text-mirage-accent animate-pulse" />}
-            {phase === 'placed' && <Sparkles className="w-4 h-4 inline mr-1.5 text-mirage-accent" />}
+            {phase === 'placed' && <Crosshair className="w-4 h-4 inline mr-1.5 text-mirage-accent" />}
             {hint}
             {phase === 'scanning' && guide && <SignalMeter guide={guide} />}
           </div>
 
           <div className="flex gap-2">
-            <button
-              onClick={finish}
-              className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-surface/90 border border-mirage-border text-slate-100 flex items-center justify-center gap-1.5 active:scale-[0.98]"
-            >
+            <button onClick={finish} className="btn btn-ghost flex-1 bg-ink-deep/80">
               <LogOut className="w-4 h-4" />
               Exit
             </button>
             {phase === 'placed' && (
-              <button
-                onClick={openQuestion}
-                className={`flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider text-white flex items-center justify-center gap-1.5 active:scale-[0.98] ${
-                  isSecurity ? 'bg-red-500' : 'bg-mirage-accent'
-                }`}
-              >
+              <button onClick={openQuestion} className={`btn flex-1 ${isSecurity ? 'btn-alarm' : 'btn-paper'}`}>
                 {isSecurity ? <ShieldCheck className="w-4 h-4" /> : <HelpCircle className="w-4 h-4" />}
-                {isSecurity && !subject.question ? 'Check in' : 'Open question'}
+                {isSecurity && !subject.question ? 'Check in' : 'Question'}
               </button>
             )}
           </div>
@@ -462,22 +474,23 @@ export function ARDiscovery() {
 
       {/* 4-5. Question / check-in, and result */}
       {(phase === 'question' || phase === 'success') && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/60">
-          <div className="animate-scale-in relative w-full max-w-sm rounded-2xl bg-mirage-surface border border-mirage-border shadow-2xl p-6 space-y-4">
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/70">
+          <div
+            className={`animate-scale-in paper relative w-full max-w-sm p-5 space-y-4 border-t-[6px] ${
+              isSecurity ? 'border-alarm' : subject.kind === 'object' && arTarget?.rarity === 'rare' ? 'border-loot' : 'border-ink'
+            }`}
+          >
             {phase === 'success' && success ? (
               <div className="text-center py-2 space-y-4">
-                <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 shadow-glow">
-                  {isSecurity ? <ShieldCheck className="w-9 h-9" /> : <CheckCircle2 className="w-9 h-9" />}
+                <div className="h-24 flex items-center justify-center">
+                  <span className="stamp animate-stamp text-[40px] text-alarm">{isSecurity ? 'CLEARED' : 'SECURED'}</span>
                 </div>
                 <div>
-                  <h2 className="text-xl font-display font-black text-slate-100">{success.title}</h2>
-                  <div className="text-sm font-bold text-emerald-400 mt-1">{success.subtitle}</div>
+                  <h2 className="font-display text-[28px] leading-none uppercase">{success.title}</h2>
+                  <div className="text-sm font-bold tracking-[0.1em] text-alarm-dark mt-2">{success.subtitle}</div>
                 </div>
-                <p className="text-xs text-mirage-textSecondary leading-relaxed">{success.note}</p>
-                <button
-                  onClick={finish}
-                  className="w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-emerald-500 hover:bg-emerald-600 text-black flex items-center justify-center space-x-1.5 transition"
-                >
+                <p className="font-type text-[14px] leading-snug text-ink-muted">{success.note}</p>
+                <button onClick={finish} className="btn btn-ink w-full">
                   <span>Continue</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -485,30 +498,22 @@ export function ARDiscovery() {
             ) : subject.question === null ? (
               // Security check-in without a question: verifying, or an error to retry
               <div className="text-center py-2 space-y-4">
-                <ShieldCheck className={`w-12 h-12 mx-auto text-red-400 ${submitting ? 'animate-pulse' : ''}`} />
-                <h3 className="text-base font-display font-black text-slate-100">
+                <ShieldCheck className={`w-12 h-12 mx-auto text-alarm ${submitting ? 'animate-pulse' : ''}`} />
+                <h3 className="font-display text-2xl uppercase leading-tight">
                   {submitting ? 'Verifying your location…' : 'Check-in failed'}
                 </h3>
                 {answerError && (
-                  <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-[11px] flex items-center gap-2 text-left">
+                  <div className="p-2.5 border-2 border-alarm text-alarm-dark text-[11px] font-bold flex items-center gap-2 text-left">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{answerError}</span>
                   </div>
                 )}
                 {!submitting && (
                   <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={closeQuestion}
-                      className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-mirage-surfaceAlt border border-mirage-border text-slate-200"
-                    >
+                    <button type="button" onClick={closeQuestion} className="btn flex-1 border border-ink text-ink">
                       Back
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void submit('')}
-                      className="flex-1 py-3 rounded-xl font-bold text-xs uppercase tracking-wider bg-red-500 text-white"
-                    >
+                    <button type="button" onClick={() => void submit('')} className="btn btn-alarm flex-1">
                       Try again
                     </button>
                   </div>
@@ -516,42 +521,41 @@ export function ARDiscovery() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${isSecurity ? 'text-red-400' : 'text-mirage-accent'}`}>
-                      <HelpCircle className="w-3.5 h-3.5" />
-                      <span>{isSecurity ? 'SECURITY VERIFICATION' : 'CIPHER VERIFICATION'}</span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className={`label !tracking-[0.2em] font-bold ${isSecurity ? '!text-alarm' : ''}`}>
+                      {isSecurity ? 'SECURITY VERIFICATION' : 'CIPHER'}
                     </div>
-                    <h3 className="text-sm font-bold text-slate-100 mt-0.5">{subject.name}</h3>
+                    <h3 className="font-display text-2xl uppercase leading-tight">{subject.name}</h3>
                   </div>
                   <button
                     type="button"
                     onClick={closeQuestion}
                     aria-label="Back"
-                    className="p-1 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white"
+                    className="w-11 h-11 shrink-0 flex items-center justify-center bg-ink text-paper"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-mirage-bgAlt border border-mirage-border space-y-1">
-                  <span className="text-[10px] text-mirage-textMuted uppercase">Question:</span>
-                  <p className="text-xs text-slate-200 font-semibold italic leading-relaxed">"{subject.question}"</p>
-                </div>
+                <p className="font-type text-[17px] leading-[1.35] text-ink border-y border-dashed border-paper-line py-3">
+                  {subject.question}
+                </p>
 
                 <input
                   type="text"
                   value={userAnswer}
                   onChange={(e) => setUserAnswer(e.target.value)}
                   placeholder="Type your answer..."
+                  aria-label="Your answer"
                   autoFocus
                   autoComplete="off"
                   autoCapitalize="off"
-                  className="w-full px-3.5 py-3 rounded-xl bg-mirage-bg border border-mirage-border text-sm text-slate-100 font-bold focus:outline-none focus:border-mirage-accent"
+                  className="w-full px-3.5 py-3 bg-white/60 border-2 border-ink text-[15px] text-ink font-bold placeholder:text-ink-muted placeholder:font-normal focus:outline-none focus:bg-white"
                 />
 
                 {answerError && (
-                  <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-[11px] flex items-center gap-2">
+                  <div className="p-2.5 border-2 border-alarm text-alarm-dark text-[11px] font-bold flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{answerError}</span>
                   </div>
@@ -560,17 +564,37 @@ export function ARDiscovery() {
                 <button
                   type="submit"
                   disabled={submitting || !userAnswer.trim()}
-                  className={`w-full py-3.5 rounded-xl font-bold font-display text-xs uppercase tracking-wider text-white shadow-glow transition active:scale-[0.98] disabled:opacity-50 ${
-                    isSecurity ? 'bg-red-500 hover:bg-red-600' : 'bg-mirage-accent hover:bg-blue-600'
-                  }`}
+                  className={`btn w-full ${isSecurity ? 'btn-alarm' : 'btn-ink'}`}
                 >
-                  {submitting ? 'Verifying…' : isSecurity ? 'Submit & check in' : 'Unlock & Collect'}
+                  {submitting ? 'Verifying…' : isSecurity ? 'Submit & check in' : 'Unlock & collect'}
                 </button>
               </form>
             )}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Four corner brackets in the middle of the camera view; they tighten and turn red on lock. */
+function Viewfinder({ locked }: { locked: boolean }) {
+  const color = locked ? 'border-alarm-bright' : 'border-white/70';
+  const size = locked ? 'w-56 h-56' : 'w-64 h-64';
+  const corner = `absolute w-8 h-8 ${color}`;
+  return (
+    <div className="absolute inset-0 z-[5] flex items-center justify-center pointer-events-none">
+      <div className={`relative transition-all duration-300 ${size}`}>
+        <span className={`${corner} top-0 left-0 border-t-[3px] border-l-[3px]`} />
+        <span className={`${corner} top-0 right-0 border-t-[3px] border-r-[3px]`} />
+        <span className={`${corner} bottom-0 left-0 border-b-[3px] border-l-[3px]`} />
+        <span className={`${corner} bottom-0 right-0 border-b-[3px] border-r-[3px]`} />
+        {locked && (
+          <span className="absolute -top-7 left-0 bg-alarm text-[#FFF6EC] text-[10px] font-bold tracking-[0.2em] px-2 py-0.5">
+            TARGET ACQUIRED
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -584,11 +608,11 @@ function SearchArrow({ guide }: { guide: ScanGuide }) {
     : `Tilt ${guide.tilt > 0 ? 'up' : 'down'}`;
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-      <div className="flex flex-col items-center gap-1 animate-pulse">
-        <div className="w-16 h-16 rounded-full bg-black/40 border border-mirage-accent/60 flex items-center justify-center">
+      <div className="flex flex-col items-center gap-1.5 animate-pulse">
+        <div className="w-16 h-16 bg-ink-deep/70 border-2 border-alarm-bright flex items-center justify-center">
           <Icon className="w-9 h-9 text-mirage-accent" />
         </div>
-        <span className="text-[11px] font-bold text-white drop-shadow">{label}</span>
+        <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-white bg-ink-deep/70 px-2 py-0.5">{label}</span>
       </div>
     </div>
   );
@@ -602,7 +626,7 @@ function SignalMeter({ guide }: { guide: ScanGuide }) {
       {[1, 2, 3, 4, 5].map((i) => (
         <span
           key={i}
-          className={`w-2 rounded-sm transition-colors ${i <= bars ? 'bg-mirage-accent' : 'bg-white/20'}`}
+          className={`w-2 transition-colors ${i <= bars ? 'bg-alarm-bright' : 'bg-white/20'}`}
           style={{ height: `${4 + i * 2.5}px` }}
         />
       ))}

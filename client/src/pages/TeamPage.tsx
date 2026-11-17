@@ -1,13 +1,6 @@
-import {
-  Users,
-  Shield,
-  LogOut,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
-} from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { PageTransition } from '../components/ui/shared';
+import { PageTransition, PageHeader } from '../components/ui/shared';
 
 export function TeamPage() {
   const { team, logout, myRank, members: registered, player } = useGame();
@@ -21,141 +14,123 @@ export function TeamPage() {
 
   return (
     <PageTransition>
-      <div className="space-y-4 pb-6">
-        {/* Header */}
-        <div className="flex items-center justify-between pt-1 pb-1">
-          <div className="flex items-center space-x-2">
-            <Users className="w-5 h-5 text-mirage-accent" />
-            <h1 className="text-lg font-display font-bold text-mirage-text">
-              Team Dossier
-            </h1>
-          </div>
-          <button
-            onClick={logout}
-            className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 text-xs font-semibold transition"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>DISCONNECT</span>
-          </button>
-        </div>
+      <div className="space-y-5 pb-6">
+        <PageHeader
+          file="FILE 05"
+          title="Crew Dossier"
+          right={
+            <button
+              onClick={logout}
+              className="min-h-[40px] flex items-center gap-1.5 px-2.5 border border-alarm-bright text-mirage-accent hover:bg-alarm hover:text-[#FFF6EC] text-[10px] font-bold tracking-[0.15em] transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>SIGN OUT</span>
+            </button>
+          }
+        />
 
-        {/* 1. Team Profile Card */}
-        <div className="bg-mirage-surface rounded-2xl p-5 border border-mirage-border shadow-card relative overflow-hidden space-y-4">
-          <div className="flex items-center space-x-4">
-            <div className="w-14 h-14 rounded-2xl bg-mirage-accent/10 border-2 border-mirage-accent flex items-center justify-center font-display font-black text-2xl text-mirage-accent shadow-glow">
+        {/* 1. Crew file */}
+        <div className="paper relative p-4 pt-5 space-y-4 -rotate-[0.6deg]">
+          <span className="tape" aria-hidden="true" />
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-20 shrink-0 bg-paper-dim flex items-center justify-center font-display text-4xl text-ink-muted">
               {team.name.charAt(0)}
             </div>
-            <div>
-              <h2 className="text-lg font-display font-black text-mirage-text">
-                {team.name}
-              </h2>
-              <div className="flex items-center gap-2 mt-0.5 text-xs text-mirage-textMuted">
-                <span>Access PIN: <strong className="text-mirage-accent font-mono">{team.code}</strong></span>
-                <span>•</span>
-                <span>ID: {team.id}</span>
+            <div className="min-w-0">
+              <div className="label !tracking-[0.2em]">CREW</div>
+              <h2 className="font-display text-[28px] leading-tight uppercase break-words">{team.name}</h2>
+              <div className="text-[10px] text-ink-muted mt-0.5 break-all">
+                PIN <strong className="font-bold text-ink">{team.code}</strong> · ID {team.id}
               </div>
             </div>
           </div>
 
-          {/* Quick Metrics */}
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-mirage-border/60 text-center">
-            <div className="p-2 rounded-xl bg-mirage-bgAlt border border-mirage-border">
-              <div className="text-[10px] text-mirage-textMuted uppercase font-semibold">SCORE</div>
-              <div className="text-base font-black text-mirage-accent font-display mt-0.5">
-                {team.score}
-              </div>
+          <div className="grid grid-cols-3 border border-paper-line text-center">
+            <div className="p-2 border-r border-paper-line">
+              <div className="label !tracking-[0.15em]">LOOT</div>
+              <div className="font-display text-2xl">{team.score}</div>
             </div>
-            <div className="p-2 rounded-xl bg-mirage-bgAlt border border-mirage-border">
-              <div className="text-[10px] text-mirage-textMuted uppercase font-semibold">COLLECTED</div>
-              <div className="text-base font-black text-slate-100 font-display mt-0.5">
-                {team.collectedTargetIds?.length || 0}
-              </div>
+            <div className="p-2 border-r border-paper-line">
+              <div className="label !tracking-[0.15em]">SECURED</div>
+              <div className="font-display text-2xl">{team.collectedTargetIds?.length || 0}</div>
             </div>
-            <div className="p-2 rounded-xl bg-mirage-bgAlt border border-mirage-border">
-              <div className="text-[10px] text-mirage-textMuted uppercase font-semibold">RANK</div>
-              <div className="text-base font-black text-amber-400 font-display mt-0.5">
-                {myRank ? `#${myRank}` : '—'}
-              </div>
+            <div className="p-2">
+              <div className="label !tracking-[0.15em]">RANK</div>
+              <div className="font-display text-2xl text-alarm-dark">{myRank ? `#${myRank}` : '—'}</div>
             </div>
+          </div>
+
+          {/* Security status as a stamp */}
+          <div className="flex items-center justify-between pt-3 border-t border-dashed border-paper-line">
+            <div>
+              <div className="text-[11px] font-bold uppercase">Security status</div>
+              <div className="text-[10px] text-ink-muted">Surprise checkpoint sweep</div>
+            </div>
+            {team.securityScanCleared ? (
+              <span className="stamp !rotate-[-6deg] text-[#2F7A45] text-lg">CLEARED</span>
+            ) : (
+              <span className="stamp !rotate-[-6deg] text-alarm text-lg">PENDING</span>
+            )}
           </div>
         </div>
 
-        {/* 2. Security Check-in Status */}
-        <div className="bg-mirage-surface rounded-xl p-3.5 border border-mirage-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <Shield className="w-5 h-5 text-mirage-accent" />
-            <div>
-              <div className="text-xs font-bold text-mirage-text">COS Security Status</div>
-              <div className="text-[10px] text-mirage-textMuted">Emergency campus muster protocol</div>
-            </div>
+        {/* 2. Roster */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between border-b border-mirage-border pb-2">
+            <h2 className="label !text-mirage-text">KNOWN ASSOCIATES</h2>
+            <span className="label">{members.length}</span>
           </div>
 
-          {team.securityScanCleared ? (
-            <span className="px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" /> CLEARED
-            </span>
-          ) : (
-            <span className="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-400 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3" /> PENDING SCAN
-            </span>
-          )}
-        </div>
-
-        {/* 3. Team Roster */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-mirage-textMuted uppercase tracking-wider px-1">
-            Registered Operatives ({members.length})
-          </div>
-
-          <div className="space-y-1.5">
+          <ul>
             {members.map((m, idx) => (
-              <div
-                key={idx}
-                className="bg-mirage-surface rounded-xl p-3 border border-mirage-border flex items-center justify-between"
-              >
-                <div className="flex items-center space-x-3">
-                  <div className="w-7 h-7 rounded-lg bg-mirage-surfaceAlt border border-mirage-border flex items-center justify-center font-bold text-xs text-mirage-textSecondary">
-                    {m.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-mirage-text break-all">{m.name}</div>
-                    <div className="text-[10px] text-mirage-textMuted">{m.role}</div>
-                  </div>
+              <li key={idx} className="flex items-center gap-3 py-2.5 border-b border-mirage-surfaceAlt">
+                <div className="w-9 h-9 shrink-0 bg-mirage-surfaceAlt flex items-center justify-center font-display text-lg text-mirage-textSecondary">
+                  {m.name.charAt(0).toUpperCase()}
                 </div>
-
-              </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold break-all">{m.name}</div>
+                  <div className="text-[10px] uppercase tracking-[0.15em] text-mirage-textMuted">{m.role}</div>
+                </div>
+              </li>
             ))}
-          </div>
-        </div>
-
-        {/* 4. Official Game Rules Summary */}
-        <div className="bg-mirage-surface rounded-2xl p-4 border border-mirage-border space-y-2.5">
-          <div className="flex items-center space-x-2 text-xs font-bold text-mirage-accent uppercase tracking-wider">
-            <Info className="w-4 h-4" />
-            <span>OPERATIONAL DIRECTIVES</span>
-          </div>
-
-          <ul className="space-y-2 text-[11px] text-mirage-textSecondary leading-relaxed">
-            <li className="flex items-start gap-2">
-              <span className="text-mirage-accent font-bold">•</span>
-              <span><strong>150-Minute Heist:</strong> Teams race to collect as many campus relics as possible before the countdown expires.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-mirage-accent font-bold">•</span>
-              <span><strong>Geofence Requirement:</strong> AR scanning is locked until your team is within 20 meters of the assigned objective.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-mirage-accent font-bold">•</span>
-              <span><strong>Cipher Decryption:</strong> Tapping the 3D relic in AR reveals the riddle. Submit the correct answer to bank points and unlock the next location hint.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-mirage-accent font-bold">•</span>
-              <span><strong>COS Emergency Scan:</strong> If a surprise security alert sounds, report to the Center of Science within 5 minutes or face a 100-point penalty.</span>
-            </li>
           </ul>
-        </div>
+        </section>
+
+        {/* 3. Rules */}
+        <section className="bg-mirage-surface border border-mirage-border p-4 space-y-3">
+          <h2 className="label !text-mirage-accent font-bold">OPERATIONAL DIRECTIVES</h2>
+          <ol className="space-y-2.5 text-[11px] text-mirage-textSecondary leading-relaxed">
+            <li className="flex gap-2.5">
+              <span className="font-display text-base text-mirage-accent leading-none">01</span>
+              <span>
+                <strong className="text-mirage-text">150-minute heist.</strong> Crews race to secure as many campus objects as
+                possible before the vault closes.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <span className="font-display text-base text-mirage-accent leading-none">02</span>
+              <span>
+                <strong className="text-mirage-text">Get close.</strong> The camera only unlocks when your crew is within 20 meters
+                of an object.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <span className="font-display text-base text-mirage-accent leading-none">03</span>
+              <span>
+                <strong className="text-mirage-text">Crack the question.</strong> Tap the object in AR to see its question. Answer it
+                to bank points and unlock the next lead.
+              </span>
+            </li>
+            <li className="flex gap-2.5">
+              <span className="font-display text-base text-mirage-accent leading-none">04</span>
+              <span>
+                <strong className="text-mirage-text">Security sweeps.</strong> If a surprise sweep is called, reach the checkpoint
+                before the deadline or lose 100 points.
+              </span>
+            </li>
+          </ol>
+        </section>
       </div>
     </PageTransition>
   );
 }
-

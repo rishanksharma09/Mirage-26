@@ -91,7 +91,7 @@ export async function startCameraScene(opts: {
 
   const { container } = opts;
   const scene = new THREE.Scene();
-  if (!stream) scene.background = new THREE.Color(0x06080d);
+  if (!stream) scene.background = new THREE.Color(0x121110);
   // Roughly a phone's back-camera field of view, so the object's size looks plausible
   const camera = new THREE.PerspectiveCamera(stream ? 62 : 50, container.clientWidth / container.clientHeight, 0.05, 50);
 

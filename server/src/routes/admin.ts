@@ -23,6 +23,8 @@ import { markLeaderboardDirty } from '../services/leaderboard.js';
 import { checkDatabaseConnections } from '../db/index.js';
 import { getGameClock, startGame, extendGame, endGame, resetGame, GameClockError } from '../services/gameClock.js';
 import { startHotZone, endHotZone, getActiveHotZone, objectsInside } from '../services/hotZone.js';
+import { warmCollectedCache } from '../services/collectedCache.js';
+import { clearAllWrongAnswers } from '../services/answerLimiter.js';
 import { GameClock } from '@mirage/shared';
 
 export const adminRouter = Router();
@@ -331,5 +333,38 @@ adminRouter.post('/hotzone/end', async (_req: Request, res: Response) => {
   } catch (error) {
     console.error('[adminRouter] Hot Zone end error:', error);
     res.status(500).json({ success: false, error: 'Could not end the Hot Zone.' });
+  }
+});
+
+// ── Reset all progress ───────────────────────────────────────────────────
+
+/**
+ * POST /api/admin/reset-progress { confirm: "RESET" }
+ * Every team back to 0 points, no objects, a fresh starting clue. Teams and players are kept.
+ */
+adminRouter.post('/reset-progress', async (req: Request, res: Response) => {
+  if (req.body?.confirm !== 'RESET') {
+    res.status(400).json({ success: false, error: 'Send { "confirm": "RESET" } to reset all progress.' });
+    return;
+  }
+  try {
+    const teamIds = await teamService.resetAllProgress();
+
+    // Redis copies follow Postgres: collected-object cache, wrong-answer lockouts, leaderboard
+    await warmCollectedCache();
+    const lockoutsCleared = await clearAllWrongAnswers().catch(() => 0);
+    await markLeaderboardDirty();
+
+    // Push the fresh state to every connected phone (in small batches)
+    for (let i = 0; i < teamIds.length; i += 10) {
+      const states = await Promise.all(teamIds.slice(i, i + 10).map((id) => teamService.getTeamState(id).catch(() => null)));
+      states.forEach((state) => state && emitTeamState(state));
+    }
+
+    console.log(`[admin] All progress reset for ${teamIds.length} team(s).`);
+    res.json({ success: true, teamsReset: teamIds.length, lockoutsCleared });
+  } catch (error) {
+    console.error('[adminRouter] Reset progress error:', error);
+    res.status(500).json({ success: false, error: 'Could not reset progress. Nothing was changed.' });
   }
 });

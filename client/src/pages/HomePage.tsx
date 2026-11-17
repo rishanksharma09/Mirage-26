@@ -1,16 +1,9 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Sparkles,
-  Zap,
-  Navigation,
-  ShieldAlert,
-  ShieldCheck,
-  Bell,
-} from 'lucide-react';
+import { Zap, Navigation, ShieldAlert, ShieldCheck, Bell, Flame, Camera } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
-import { RarityBadge, StatCard, formatTime, PageTransition } from '../components/ui/shared';
+import { RarityBadge, formatTime, PageTransition } from '../components/ui/shared';
 
 export function HomePage() {
   const {
@@ -24,6 +17,7 @@ export function HomePage() {
     simulateAtSecurityScan,
     setSimulateAtSecurityScan,
     socketConnected,
+    refreshNearby,
     gameStatus,
     gameStartedAt,
     gameEndsAt,
@@ -39,6 +33,7 @@ export function HomePage() {
     collectionHistory,
     notifications,
     openNotificationPanel,
+    totalTargets,
   } = useGame();
 
   // Countdown from the official clock, using server time (corrects a phone clock that is off)
@@ -51,6 +46,13 @@ export function HomePage() {
   }, [serverOffsetMs]);
   const timeRemaining = gameStatus === 'running' && gameEndsAt ? Math.max(0, gameEndsAt - now) : 0;
   const lastMinutes = gameStatus === 'running' && timeRemaining <= 5 * 60_000;
+
+  // Distance from the player to the security checkpoint (real GPS)
+  const scanDistance =
+    securityScan.active && geo.latitude !== null && geo.longitude !== null
+      ? Math.round(calculateDistanceMeters(geo.latitude, geo.longitude, securityScan.latitude, securityScan.longitude))
+      : null;
+  const formatDistance = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
   // Hot Zone: time left, how far the player is, and whether the nearby object is inside it
   const hotZoneLeft = hotZone ? Math.max(0, hotZone.endsAt - now) : 0;
@@ -119,228 +121,227 @@ export function HomePage() {
   const percentTimeElapsed =
     gameStatus === 'ended' ? 100 : gameStatus === 'running' ? Math.min(100, Math.max(0, ((totalMs - timeRemaining) / totalMs) * 100)) : 0;
 
+  const scanPending = securityScan.active && !team.securityScanCleared;
+
   return (
     <PageTransition>
       <div className="space-y-4 pb-6">
-        {/* 1. Header Bar */}
-        <header className="flex items-center justify-between pt-1 pb-2">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-lg bg-mirage-accent/15 border border-mirage-accent/40 flex items-center justify-center font-display font-black text-xs text-mirage-accent">
-              M
-            </div>
-            <div>
-              <div className="text-base font-display font-bold tracking-wider text-gradient">
-                MIRAGE
-              </div>
-              <div className="text-[10px] text-mirage-textMuted tracking-widest uppercase">
-                THE HEIST
-              </div>
-            </div>
+        {/* 1. Header */}
+        <header className="flex items-end justify-between gap-3 pt-2 pb-3 border-b border-dashed border-mirage-border">
+          <div className="min-w-0">
+            <div className="font-display text-[30px] leading-none tracking-[0.08em]">MIRAGE</div>
+            <div className="label mt-1 truncate">THE HEIST · {team.name}</div>
           </div>
 
-          <div className="flex items-center space-x-2.5">
-            {/* Notification Bell with indicator */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-1.5 text-[10px] tracking-[0.2em] text-mirage-textMuted">
+              <span className={`w-2 h-2 ${socketConnected ? 'bg-mirage-success' : 'bg-mirage-accent animate-pulse'}`} />
+              {socketConnected ? 'LINE SECURE' : 'LINE DOWN'}
+            </div>
+            {/* Notifications */}
             <button
               onClick={openNotificationPanel}
-              className="relative p-2 rounded-xl bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white hover:border-mirage-accent/40 transition active:scale-95"
-              title="Tactical Notifications"
+              aria-label="Notifications"
+              className="relative w-11 h-11 flex items-center justify-center border border-mirage-border text-mirage-text hover:border-paper transition"
             >
-              <Bell className="w-4 h-4 text-mirage-text" />
-              {securityScan.active && !team.securityScanCleared ? (
+              <Bell className="w-4 h-4" />
+              {scanPending ? (
                 <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500" />
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-alarm-bright opacity-75" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-alarm" />
                 </span>
               ) : notifications.length > 0 ? (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-mirage-accent border-2 border-mirage-bg" />
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-alarm border-2 border-mirage-bg" />
               ) : null}
             </button>
-
-            <div className="text-right">
-              <div className="text-xs font-semibold text-mirage-text truncate max-w-[120px]">
-                {team.name}
-              </div>
-              <div className="text-[10px] text-mirage-textMuted font-mono">
-                PIN: {team.code}
-              </div>
-            </div>
-            <div className="relative">
-              <div className="w-9 h-9 rounded-xl bg-mirage-surfaceAlt border border-mirage-border flex items-center justify-center font-display font-bold text-sm text-mirage-accent">
-                {team.name.charAt(0)}
-              </div>
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-mirage-bg" />
-            </div>
           </div>
         </header>
 
-        {/* 2. Game Countdown Timer */}
-        <div className="bg-mirage-surface rounded-2xl p-4 border border-mirage-border shadow-card relative overflow-hidden">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-semibold tracking-widest uppercase text-mirage-textMuted flex items-center gap-1.5">
+        {/* 2. Game clock */}
+        <section>
+          <div className="flex items-center justify-between">
+            <span className="label flex items-center gap-1.5">
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  gameStatus === 'running' ? (lastMinutes ? 'bg-red-400' : 'bg-emerald-400') + ' animate-pulse' : gameStatus === 'ended' ? 'bg-red-400' : 'bg-amber-400 animate-pulse'
+                className={`w-2 h-2 ${
+                  gameStatus === 'running'
+                    ? (lastMinutes ? 'bg-alarm-bright' : 'bg-mirage-success') + ' animate-pulse'
+                    : gameStatus === 'ended'
+                    ? 'bg-alarm-bright'
+                    : 'bg-hot animate-pulse'
                 }`}
               />
-              {gameStatus === 'running' ? 'GAME ACTIVE' : gameStatus === 'ended' ? 'GAME OVER' : 'WAITING FOR START'}
-            </span>
-            <span className="text-[10px] text-mirage-textMuted">{Math.round(totalMs / 60_000)} MIN HEIST</span>
-          </div>
-
-          <div className="text-center py-2">
-            <div
-              className={`text-4xl font-black font-display tracking-wider ${
-                gameStatus === 'ended' ? 'text-red-400' : lastMinutes ? 'text-red-400 animate-pulse' : 'text-mirage-text'
-              }`}
-            >
-              {gameStatus === 'running' ? formatTime(timeRemaining) : gameStatus === 'ended' ? 'GAME OVER' : '--:--'}
-            </div>
-            <div className="text-[10px] text-mirage-textMuted uppercase tracking-wider mt-0.5">
               {gameStatus === 'running'
                 ? lastMinutes
                   ? 'FINAL MINUTES'
-                  : 'REMAINING OPERATION TIME'
+                  : 'VAULT CLOSES IN'
                 : gameStatus === 'ended'
-                ? 'Final standings are on the leaderboard'
-                : 'The organisers will start the heist soon'}
+                ? 'VAULT SEALED'
+                : 'AWAITING GO SIGNAL'}
+            </span>
+            <span className="label">{Math.round(totalMs / 60_000)} MIN HEIST</span>
+          </div>
+
+          <div
+            className={`font-display leading-[0.95] tracking-wide mt-1 ${gameStatus === 'running' ? 'text-[80px]' : 'text-[64px]'} ${
+              gameStatus === 'ended' ? 'text-mirage-accent' : lastMinutes ? 'text-mirage-accent animate-pulse' : 'text-mirage-text'
+            }`}
+          >
+            {gameStatus === 'running' ? formatTime(timeRemaining) : gameStatus === 'ended' ? 'GAME OVER' : '--:--:--'}
+          </div>
+          <div className="font-type text-[13px] text-mirage-textMuted mt-1">
+            {gameStatus === 'running'
+              ? lastMinutes
+                ? 'Get out with what you have.'
+                : 'Remaining operation time.'
+              : gameStatus === 'ended'
+              ? 'Final standings are on the Wanted board.'
+              : 'The organisers will start the heist soon.'}
+          </div>
+
+          {/* Progress */}
+          <div className="w-full h-1 bg-mirage-surfaceAlt mt-3">
+            <div className="h-full bg-alarm transition-all duration-1000" style={{ width: `${percentTimeElapsed}%` }} />
+          </div>
+
+          {/* Stats strip */}
+          <div className="grid grid-cols-4 border border-mirage-border mt-3">
+            <div className="p-2 border-r border-mirage-border">
+              <div className="label !tracking-[0.2em]">LOOT</div>
+              <div className="font-display text-[24px] leading-tight text-mirage-text">{team.score}</div>
+            </div>
+            <div className="p-2 border-r border-mirage-border">
+              <div className="label !tracking-[0.2em]">RANK</div>
+              <div className="font-display text-[24px] leading-tight">{myRank ? `#${myRank}` : '—'}</div>
+              <div className="text-[9px] text-mirage-textMuted">OF {totalTeams || '—'}</div>
+            </div>
+            <div className="p-2 border-r border-mirage-border">
+              <div className="label !tracking-[0.2em]">SECURED</div>
+              <div className="font-display text-[24px] leading-tight">
+                {team.collectedTargetIds?.length || 0}
+                <span className="text-[14px] text-mirage-textMuted">/{totalTargets || 49}</span>
+              </div>
+            </div>
+            <div className="p-2">
+              <div className="label !tracking-[0.2em] !text-loot">RARE</div>
+              <div className="font-display text-[24px] leading-tight text-loot">{rareCount}</div>
             </div>
           </div>
+        </section>
 
-          {/* Progress bar */}
-          <div className="w-full h-1 bg-mirage-bgAlt rounded-full overflow-hidden mt-2">
-            <div
-              className="h-full bg-gradient-to-r from-mirage-accent to-cyan-400 transition-all duration-1000"
-              style={{ width: `${percentTimeElapsed}%` }}
-            />
-          </div>
-        </div>
-
-        {/* 3. Team Statistics Grid */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <StatCard
-            label="Total Points"
-            value={team.score}
-            sublabel="POINTS EARNED"
-            accent
-          />
-          <StatCard
-            label="Objects Found"
-            value={team.collectedTargetIds?.length || 0}
-            sublabel="49 TOTAL OBJECTS"
-          />
-          <StatCard
-            label="Rare Collectibles"
-            value={rareCount}
-            sublabel="GOLD & PURPLE"
-          />
-          <StatCard
-            label="Current Rank"
-            value={myRank ? `#${myRank}` : '—'}
-            sublabel={`OF ${totalTeams || '—'} TEAMS`}
-          />
-        </div>
-
-        {/* 4. Current Game Status (Power-Up & Security Scan) */}
-        <div className="space-y-2.5">
+        {/* 3. Power-up, Hot Zone, security scan */}
+        <div className="space-y-3">
           {team.activePowerUp && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center justify-between text-xs text-amber-300">
-              <div className="flex items-center space-x-2">
-                <Zap className="w-4 h-4 text-amber-400 animate-bounce" />
-                <div>
-                  <div className="font-bold">{team.activePowerUp.name}</div>
-                  <div className="text-[10px] text-amber-400/80">
-                    {team.activePowerUp.description}
-                  </div>
+            <div className="bg-loot text-ink px-3 py-2.5 flex items-center justify-between gap-3 rotate-[0.8deg] -mx-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <Zap className="w-5 h-5 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-lg leading-tight uppercase tracking-wide">{team.activePowerUp.name}</div>
+                  <div className="text-[10px] font-bold">{team.activePowerUp.description}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/30">
-                2X ACTIVE
-              </span>
+              <span className="text-[10px] font-bold tracking-[0.15em] px-2 py-1 bg-ink text-loot shrink-0">2X ACTIVE</span>
             </div>
           )}
 
           {hotZone && hotZoneLeft > 0 && (
-            <div className="bg-orange-500/10 border border-orange-500/40 rounded-xl p-3 text-xs text-orange-200 flex items-center justify-between gap-3">
+            <div className="bg-hot text-ink px-3 py-2.5 flex items-center justify-between gap-3 -rotate-[1.2deg] -mx-1">
               <div className="min-w-0">
-                <div className="font-bold text-orange-300">
-                  {'\u{1F525}'} HOT ZONE: {hotZone.name}
+                <div className="font-display text-lg leading-tight uppercase tracking-wide flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 shrink-0" />
+                  <span className="truncate">HOT ZONE · {hotZone.name}</span>
                 </div>
-                <div className="text-[10px] text-orange-200/80">
-                  Objects here score {'\u00d7'}{hotZone.multiplier} {'\u00b7'}{' '}
+                <div className="text-[10px] font-bold">
+                  ×{hotZone.multiplier} LOOT ·{' '}
                   {hotZoneDistance === null
-                    ? 'waiting for GPS'
+                    ? 'WAITING FOR GPS'
                     : hotZoneDistance <= hotZone.radiusMeters
-                    ? "you're inside it!"
-                    : `${hotZoneDistance >= 1000 ? (hotZoneDistance / 1000).toFixed(1) + ' km' : hotZoneDistance + ' m'} away`}
+                    ? "YOU'RE INSIDE IT"
+                    : `${hotZoneDistance >= 1000 ? (hotZoneDistance / 1000).toFixed(1) + ' KM' : hotZoneDistance + ' M'} AWAY`}
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <div className="text-base font-black font-display text-orange-300">{formatTime(hotZoneLeft)}</div>
-                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-400/20 border border-orange-400/30">
-                  {'\u00d7'}{hotZone.multiplier} ACTIVE
-                </span>
+                <div className="font-display text-xl leading-none">{formatTime(hotZoneLeft)}</div>
+                <div className="text-[9px] font-bold tracking-[0.15em]">LEFT</div>
               </div>
             </div>
           )}
 
-          {securityScan.active && !team.securityScanCleared && (
-            <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3.5 space-y-2 text-xs text-red-300">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <ShieldAlert className="w-4 h-4 text-red-400 animate-pulse" />
-                  <span className="font-bold uppercase tracking-wider text-red-400">
-                    SECURITY SCAN REQUIRED
+          {scanPending && (
+            <div className="bg-alarm text-[#FFF6EC] overflow-hidden">
+              <div className="hazard h-2" aria-hidden="true" />
+              <div className="p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="w-5 h-5 animate-pulse" />
+                    <span className="font-display text-xl tracking-wide leading-none">SECURITY SWEEP</span>
+                  </div>
+                  <span className="text-[10px] font-bold tracking-[0.1em] px-1.5 py-0.5 border border-[#FFF6EC]">
+                    -{securityScan.penaltyPoints} PTS
                   </span>
                 </div>
-                <span className="text-[10px] text-red-400 font-bold px-1.5 py-0.5 rounded bg-red-500/20">
-                  -{securityScan.penaltyPoints} PTS PENALTY
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                {securityNearby.scan ? (
-                  <>You're at the checkpoint. Open the scanner and tap it to check in.</>
-                ) : (
-                  <>
-                    Emergency check-in active. Go to <strong>{securityScan.designatedLocationName}</strong> and scan the security
-                    scanner there before the deadline.
-                  </>
+                <p className="font-type text-[13px] leading-snug">
+                  {securityNearby.scan ? (
+                    <>You're at the checkpoint. Open the scanner and tap it to check in.</>
+                  ) : (
+                    <>
+                      Guards are checking IDs. Go to <strong className="font-bold">{securityScan.designatedLocationName}</strong> and
+                      scan the security scanner there before the deadline.
+                    </>
+                  )}
+                </p>
+                {/* Distance to the checkpoint (what decides whether the scanner can be opened) */}
+                {!securityNearby.scan && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] bg-black/25 px-2.5 py-2">
+                    <span>
+                      {scanDistance === null ? (
+                        'Waiting for GPS…'
+                      ) : scanDistance <= securityScan.radiusMeters ? (
+                        <>You look close enough ({formatDistance(scanDistance)}). Confirming…</>
+                      ) : (
+                        <>
+                          <strong className="font-bold">{formatDistance(scanDistance)}</strong> from the checkpoint · get within{' '}
+                          {securityScan.radiusMeters} m
+                        </>
+                      )}
+                    </span>
+                    <button
+                      onClick={refreshNearby}
+                      className="shrink-0 min-h-[32px] text-[10px] font-bold uppercase tracking-[0.1em] underline underline-offset-2"
+                    >
+                      Check again
+                    </button>
+                  </div>
                 )}
-              </p>
-              <button
-                onClick={securityNearby.scan ? openSecurityScanner : openNotificationPanel}
-                className="w-full py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-bold text-xs uppercase tracking-wider transition"
-              >
-                {securityNearby.scan ? 'OPEN SCANNER' : 'SECURITY DETAILS'}
-              </button>
+                <button onClick={securityNearby.scan ? openSecurityScanner : openNotificationPanel} className="btn btn-ink w-full">
+                  {securityNearby.scan ? 'OPEN SCANNER' : 'SECURITY DETAILS'}
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {/* SECURITY CHECKPOINT: inside the active scan's area and not yet cleared */}
-        {securityScan.active && securityNearby.scan && !team.securityScanCleared && (
-          <div className="relative p-5 rounded-2xl glass-strong border border-red-500/50 overflow-hidden animate-fade-in">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-red-500 via-amber-400 to-red-500" />
-            <div className="flex items-center space-x-2 mb-2">
+        {scanPending && securityNearby.scan && (
+          <div className="paper relative p-4 animate-fade-in border-t-[6px] border-alarm">
+            <div className="flex items-center gap-2 mb-1.5">
               <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-alarm-bright opacity-75" />
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-alarm" />
               </span>
-              <span className="text-xs font-black uppercase tracking-wider text-red-400">SECURITY CHECKPOINT DETECTED</span>
+              <span className="label !text-alarm !tracking-[0.2em] font-bold">CHECKPOINT DETECTED</span>
             </div>
-            <p className="text-xs text-mirage-textSecondary mb-4">
+            <div className="font-display text-2xl uppercase leading-tight">Scanner in range</div>
+            <p className="font-type text-[13px] text-ink-muted mt-1 mb-3">
               The security scanner is here. Find it with your camera and tap it to check in.
             </p>
-            <button
-              onClick={openSecurityScanner}
-              className="w-full py-3.5 px-4 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-red-500 hover:bg-red-600 text-white flex items-center justify-center space-x-2 transition active:scale-[0.98]"
-            >
+            <button onClick={openSecurityScanner} className="btn btn-alarm w-full">
               <ShieldCheck className="w-4 h-4" />
               <span>OPEN SCANNER</span>
             </button>
           </div>
         )}
 
-        {/* 5. NEARBY OBJECT DETECTION (Prominent Animated Card) */}
+        {/* 4. Nearby object */}
         <AnimatePresence>
           {nearbyTarget && gameStatus === 'running' && (
             <motion.div
@@ -348,92 +349,84 @@ export function HomePage() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -16, scale: 0.95 }}
               transition={{ duration: 0.35, ease: 'easeOut' }}
-              className="relative p-5 rounded-2xl glass-strong border border-mirage-accent/40 shadow-glowAccent overflow-hidden"
+              className={`paper relative p-4 ${nearbyTarget.rarity === 'rare' ? 'border-t-[6px] border-loot' : ''}`}
             >
-              {/* Animated top shimmer border */}
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-mirage-accent via-cyan-400 to-purple-500 animate-shimmer" />
-
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center space-x-2">
-                  <span className="relative flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500" />
-                  </span>
-                  <span className="text-xs font-black uppercase tracking-wider text-cyan-400">
-                    {isBonusFind ? 'BONUS OBJECT DETECTED' : 'OBJECT DETECTED NEARBY'}
-                  </span>
-                </div>
+              <div className="flex items-start justify-between gap-2 mb-3">
+                <span className="label !tracking-[0.2em] font-bold">{isBonusFind ? 'BONUS SIGNAL' : 'SIGNAL'}</span>
                 <div className="flex items-center gap-1.5">
                   {nearbyInHotZone && hotZone && (
-                    <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-500/40 text-orange-300">
-                      {'\u{1F525}'} {'\u00d7'}{hotZone.multiplier}
+                    <span className="text-[9px] font-bold tracking-[0.15em] px-1.5 py-0.5 bg-hot text-ink flex items-center gap-0.5">
+                      <Flame className="w-3 h-3" />×{hotZone.multiplier}
                     </span>
                   )}
                   <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />
                 </div>
               </div>
 
-              <div className="space-y-1 mb-4">
-                <div className="text-sm font-bold text-mirage-text">
-                  {isBonusFind
-                    ? 'An object off your clue list is hiding here.'
-                    : 'You are close to a hidden collectible.'}
+              <div className="flex gap-4 items-center">
+                <Radar />
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-[26px] leading-none uppercase">Target in range</div>
+                  <p className="font-type text-[13px] leading-snug text-ink-muted mt-1.5">
+                    {isBonusFind
+                      ? 'An object off your clue list is hiding here. Secure it to draw a new lead; your clues stay active.'
+                      : 'You are close to a hidden collectible. Open the camera to reveal it.'}
+                  </p>
                 </div>
-                <p className="text-xs text-mirage-textSecondary">
-                  {isBonusFind
-                    ? 'Answer its question in AR to secure it and earn a new clue. Your current clues stay active.'
-                    : 'Spatial signature locked in this sector. Deploy AR optical scanner to reveal the artifact.'}
-                </p>
               </div>
 
-              <button
-                onClick={() => openAR(nearbyTarget)}
-                className="w-full py-3.5 px-4 rounded-xl font-bold font-display text-xs uppercase tracking-wider bg-mirage-accent hover:bg-blue-600 text-white flex items-center justify-center space-x-2 shadow-glow transition active:scale-[0.98]"
-              >
-                <Sparkles className="w-4 h-4 fill-white" />
+              <button onClick={() => openAR(nearbyTarget)} className="btn btn-ink w-full mt-4">
+                <Camera className="w-4 h-4" />
                 <span>FIND IN AR</span>
               </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* 6. GPS Status & Discreet Indoor Simulation Toggle */}
-        <div className="pt-2 border-t border-mirage-border/60 flex items-center justify-between text-[10px] text-mirage-textMuted px-1">
-          <div className="flex items-center space-x-1.5">
-            <Navigation className="w-3 h-3 text-mirage-accent" />
-            <span>
-              {geo.error
-                ? 'GPS Offline'
-                : geo.latitude
-                ? `GPS Active (±${Math.round(geo.accuracy || 10)}m)`
-                : 'Acquiring GPS...'}
-            </span>
-            <span className={socketConnected ? 'text-emerald-400' : 'text-red-400'}>
-              · {socketConnected ? 'Live' : 'Offline'}
-            </span>
+        {/* 5. GPS status & test-mode toggle */}
+        <div className="pt-3 border-t border-dashed border-mirage-border flex items-center justify-between gap-2 text-[10px] text-mirage-textMuted">
+          <div className="flex items-center gap-1.5">
+            <Navigation className="w-3 h-3" />
+            <span>{geo.error ? 'GPS OFFLINE' : geo.latitude ? `GPS ±${Math.round(geo.accuracy || 10)} M` : 'ACQUIRING GPS…'}</span>
+            <span className={socketConnected ? 'text-mirage-success' : 'text-mirage-accent'}>· {socketConnected ? 'LIVE' : 'OFFLINE'}</span>
           </div>
 
           {testModeAvailable && (
-          <button
-            type="button"
-            onClick={cycleSimulation}
-            className={`px-2 py-1 rounded text-[10px] font-semibold border transition ${
-              simulationMode !== 'off'
-                ? 'bg-mirage-accent/15 border-mirage-accent text-mirage-accent'
-                : 'bg-mirage-surface border-mirage-border text-mirage-textMuted hover:text-mirage-text'
-            }`}
-          >
-            {simulationMode === 'clue'
-              ? 'Simulated: At Clue Object'
-              : simulationMode === 'bonus'
-              ? 'Simulated: At Bonus Object'
-              : simulationMode === 'security'
-              ? 'Simulated: At Security Checkpoint'
-              : 'Test Mode: Nearby Geofence'}
-          </button>
+            <button
+              type="button"
+              onClick={cycleSimulation}
+              className={`px-2 py-1.5 text-[10px] font-bold border transition ${
+                simulationMode !== 'off' ? 'bg-paper text-ink border-paper' : 'border-mirage-border text-mirage-textMuted hover:text-mirage-text'
+              }`}
+            >
+              {simulationMode === 'clue'
+                ? 'Simulated: At Clue Object'
+                : simulationMode === 'bonus'
+                ? 'Simulated: At Bonus Object'
+                : simulationMode === 'security'
+                ? 'Simulated: At Security Checkpoint'
+                : 'Test Mode: Nearby Geofence'}
+            </button>
           )}
         </div>
       </div>
     </PageTransition>
+  );
+}
+
+/** Paper radar with a sweep and a blip: decoration for the "target in range" card. */
+function Radar() {
+  return (
+    <svg aria-hidden="true" width="88" height="88" viewBox="0 0 92 92" className="shrink-0">
+      <circle cx="46" cy="46" r="44" fill="none" stroke="#1B1A17" strokeWidth="1.5" />
+      <circle cx="46" cy="46" r="30" fill="none" stroke="#1B1A17" strokeWidth="1" strokeDasharray="3 3" />
+      <circle cx="46" cy="46" r="15" fill="none" stroke="#1B1A17" strokeWidth="1" strokeDasharray="3 3" />
+      <line x1="2" y1="46" x2="90" y2="46" stroke="#1B1A17" strokeWidth="0.6" />
+      <line x1="46" y1="2" x2="46" y2="90" stroke="#1B1A17" strokeWidth="0.6" />
+      <g className="animate-spin" style={{ transformOrigin: '46px 46px', animationDuration: '3s' }}>
+        <path d="M46 46 L46 2 A44 44 0 0 1 84 24 Z" fill="#B3261E" opacity="0.25" />
+      </g>
+      <circle cx="58" cy="34" r="5" fill="#B3261E" className="animate-pulse" />
+    </svg>
   );
 }

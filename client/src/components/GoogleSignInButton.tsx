@@ -65,7 +65,7 @@ export function GoogleSignInButton({ clientId, onCredential, disabled }: Props) 
         window.google.accounts.id.renderButton(containerRef.current, {
           theme: 'filled_black',
           size: 'large',
-          shape: 'pill',
+          shape: 'rectangular',
           text: 'signin_with',
           width: containerRef.current.clientWidth || 300,
         });

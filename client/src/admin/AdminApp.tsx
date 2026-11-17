@@ -13,6 +13,7 @@ import {
 import { ScanPanel } from './ScanPanel';
 import { GameClockPanel } from './GameClockPanel';
 import { HotZonePanel } from './HotZonePanel';
+import { DangerZonePanel } from './DangerZonePanel';
 import { PowerUpPanel } from './PowerUpPanel';
 import { TeamsPanel } from './TeamsPanel';
 import { TeamDetail } from './TeamDetail';
@@ -194,6 +195,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <TeamsPanel teams={teams} scanActive={!!scan} onSelect={setSelectedTeamId} />
+
+        <DangerZonePanel onChanged={refreshAll} />
       </main>
 
       {selectedTeamId && (

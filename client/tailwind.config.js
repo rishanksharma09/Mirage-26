@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+// "Case File" heist theme: near-black ink, paper cream, one alarm red.
+// Gold is only for rare loot, orange only for the Hot Zone.
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   darkMode: 'class',
@@ -6,43 +8,61 @@ export default {
     extend: {
       colors: {
         mirage: {
-          bg: '#06080d',
-          bgAlt: '#0b0f18',
-          surface: '#0f1320',
-          surfaceAlt: '#151a2b',
-          surfaceHover: '#1a2035',
-          border: '#1e2740',
-          borderLight: '#283350',
-          accent: '#3b82f6',       // electric blue
-          accentLight: '#60a5fa',
-          accentGlow: '#2563eb',
-          cyan: '#06b6d4',
-          purple: '#a855f7',
-          gold: '#f59e0b',
-          success: '#22c55e',
-          danger: '#ef4444',
-          warning: '#f59e0b',
-          text: '#e2e8f0',
-          textSecondary: '#94a3b8',
-          textMuted: '#64748b',
-          textDim: '#475569',
+          bg: '#121110',
+          bgAlt: '#0B0A09',
+          surface: '#121110',
+          surfaceAlt: '#1B1A17',
+          surfaceHover: '#22201C',
+          border: '#3A3631',
+          borderLight: '#4A453E',
+          accent: '#E2483F', // alarm red, readable as text on ink
+          accentLight: '#F07A70',
+          accentGlow: '#B3261E',
+          cyan: '#EDE6D6',
+          purple: '#D9A441',
+          gold: '#D9A441',
+          success: '#5FBF77',
+          danger: '#E2483F',
+          warning: '#E8892B',
+          text: '#EDE6D6',
+          textSecondary: '#EDE6D6',
+          textMuted: '#9C9483',
+          textDim: '#9C9483',
         },
+        // Case File palette
+        paper: { DEFAULT: '#EDE6D6', dim: '#CFC6AE', dark: '#D9D1BE', line: '#A39A86' },
+        ink: { DEFAULT: '#1B1A17', muted: '#5E574A', deep: '#0B0A09' },
+        alarm: { DEFAULT: '#B3261E', bright: '#E2483F', dark: '#8A1F18' },
+        loot: { DEFAULT: '#D9A441', dark: '#7A5A12' },
+        hot: '#E8892B',
+        intel: '#8FB3D9',
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'Inter', 'system-ui', 'sans-serif'],
-        body: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['Anton', 'Impact', 'sans-serif'],
+        body: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        sans: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        type: ['"Special Elite"', '"Courier New"', 'monospace'],
+      },
+      // Hard edges everywhere (rounded-full stays round)
+      borderRadius: {
+        sm: '0px',
+        DEFAULT: '0px',
+        md: '0px',
+        lg: '0px',
+        xl: '0px',
+        '2xl': '0px',
+        '3xl': '0px',
       },
       boxShadow: {
-        glow: '0 0 24px rgba(59, 130, 246, 0.15)',
-        glowLg: '0 0 40px rgba(59, 130, 246, 0.2)',
-        glowAccent: '0 0 30px rgba(59, 130, 246, 0.25)',
-        glowPurple: '0 0 30px rgba(168, 85, 247, 0.2)',
-        glowGold: '0 0 30px rgba(245, 158, 11, 0.2)',
-        card: '0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.2)',
-        cardHover: '0 4px 24px rgba(0, 0, 0, 0.3), 0 0 40px rgba(59, 130, 246, 0.08)',
-      },
-      backgroundImage: {
-        'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
+        glow: 'none',
+        glowLg: 'none',
+        glowAccent: 'none',
+        glowPurple: 'none',
+        glowGold: 'none',
+        card: 'none',
+        cardHover: 'none',
+        paper: '0 2px 0 rgba(0,0,0,0.35), 0 10px 24px rgba(0,0,0,0.35)',
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
@@ -50,6 +70,7 @@ export default {
         'fade-in': 'fadeIn 0.3s ease-out',
         'slide-up': 'slideUp 0.4s ease-out',
         'scale-in': 'scaleIn 0.3s ease-out',
+        stamp: 'stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both',
         shimmer: 'shimmer 2s linear infinite',
       },
       keyframes: {
@@ -64,6 +85,10 @@ export default {
         scaleIn: {
           '0%': { opacity: '0', transform: 'scale(0.95)' },
           '100%': { opacity: '1', transform: 'scale(1)' },
+        },
+        stamp: {
+          '0%': { opacity: '0', transform: 'scale(2.2) rotate(-14deg)' },
+          '100%': { opacity: '1', transform: 'scale(1) rotate(-14deg)' },
         },
         shimmer: {
           '0%': { backgroundPosition: '-200% 0' },

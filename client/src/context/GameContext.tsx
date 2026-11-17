@@ -128,6 +128,8 @@ interface GameContextType {
   setSimulateAtSecurityScan: (on: boolean) => void;
   /** Live connection to the server (needed for nearby and security checks). */
   socketConnected: boolean;
+  /** Ask the server right now what's at the player's location (object + security checkpoint). */
+  refreshNearby: () => void;
 
   // Notifications
   dismissNotification: (id: string) => void;
@@ -847,6 +849,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         simulateAtSecurityScan,
         setSimulateAtSecurityScan,
         socketConnected,
+        refreshNearby: () => checkNearbyRef.current(true),
         simulatedTarget,
         setSimulatedTarget,
         dismissNotification,
