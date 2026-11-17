@@ -1,0 +1,53 @@
+# Production stack for EC2: server + Postgres + Redis.
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+# Settings come from ./.env.prod (see .env.prod.example). Postgres/Redis are not exposed to the internet.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: always
+    env_file: .env.prod
+    environment:
+      DATABASE_URL: postgres://mirage:${POSTGRES_PASSWORD}@postgres:5432/mirage
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "127.0.0.1:4000:4000" # only Nginx on the host reaches it
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: mirage
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: mirage
+    command: postgres -c max_connections=200
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mirage -d mirage"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pg_data:
+  redis_data:
