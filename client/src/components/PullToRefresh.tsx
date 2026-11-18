@@ -3,6 +3,26 @@ import { RotateCw } from 'lucide-react';
 
 const THRESHOLD = 70; // px of (damped) pull needed to refresh
 const MAX_PULL = 110;
+const COOLDOWN_MS = 15_000; // at most one refresh per 15 s per phone
+const LAST_REFRESH_KEY = 'mirage_last_pull_refresh';
+
+// Stored in sessionStorage so the cooldown survives the reload itself
+function msSinceLastRefresh() {
+  try {
+    const last = Number(sessionStorage.getItem(LAST_REFRESH_KEY));
+    return last ? Date.now() - last : Infinity;
+  } catch {
+    return Infinity;
+  }
+}
+
+function markRefreshed() {
+  try {
+    sessionStorage.setItem(LAST_REFRESH_KEY, String(Date.now()));
+  } catch {
+    /* storage blocked: no cooldown, refresh still works */
+  }
+}
 
 /**
  * Scroll area with its own pull-to-refresh.
@@ -16,6 +36,9 @@ export function PullToRefresh({ children, className = '' }: { children: ReactNod
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Seconds left on the cooldown, shown briefly after a pull that was too soon
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const waitTimer = useRef<ReturnType<typeof setTimeout>>();
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -47,13 +70,26 @@ export function PullToRefresh({ children, className = '' }: { children: ReactNod
       if (startY.current === null) return;
       startY.current = null;
       setDragging(false);
-      if (pullRef.current >= THRESHOLD) {
-        setRefreshing(true);
-        setDistance(THRESHOLD);
-        window.location.reload();
-      } else {
+      if (pullRef.current < THRESHOLD) {
         setDistance(0);
+        return;
       }
+      const since = msSinceLastRefresh();
+      if (since < COOLDOWN_MS) {
+        // Too soon: hold the indicator for a moment with the wait time, then spring back
+        setWaitSeconds(Math.ceil((COOLDOWN_MS - since) / 1000));
+        setDistance(THRESHOLD);
+        clearTimeout(waitTimer.current);
+        waitTimer.current = setTimeout(() => {
+          setWaitSeconds(0);
+          setDistance(0);
+        }, 1200);
+        return;
+      }
+      markRefreshed();
+      setRefreshing(true);
+      setDistance(THRESHOLD);
+      window.location.reload();
     };
 
     el.addEventListener('touchstart', onStart, { passive: true });
@@ -65,11 +101,18 @@ export function PullToRefresh({ children, className = '' }: { children: ReactNod
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onEnd);
+      clearTimeout(waitTimer.current);
     };
   }, []);
 
-  const ready = pull >= THRESHOLD;
-  const label = refreshing ? 'REFRESHING…' : ready ? 'RELEASE TO REFRESH' : 'PULL TO REFRESH';
+  const ready = pull >= THRESHOLD && !waitSeconds;
+  const label = refreshing
+    ? 'REFRESHING…'
+    : waitSeconds
+    ? `WAIT ${waitSeconds}S TO REFRESH AGAIN`
+    : ready
+    ? 'RELEASE TO REFRESH'
+    : 'PULL TO REFRESH';
 
   return (
     <div className="relative flex-1 min-h-0">
