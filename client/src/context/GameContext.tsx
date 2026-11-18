@@ -131,6 +131,8 @@ interface GameContextType {
   socketConnected: boolean;
   /** Ask the server right now what's at the player's location (object + security checkpoint). */
   refreshNearby: () => void;
+  /** Last nearby check sent to the server (for the camera's ?arDebug=1 readout). */
+  lastNearbyCheck: { at: number; latitude: number; longitude: number; found: string | null; error: boolean } | null;
 
   // Notifications
   dismissNotification: (id: string) => void;
@@ -252,6 +254,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Location & nearby detection
   const geo = useGeolocation(!!teamId);
   const [serverNearby, setServerNearby] = useState<HeistTarget | null>(null);
+  const [lastNearbyCheck, setLastNearbyCheck] = useState<GameContextType['lastNearbyCheck']>(null);
 
   // Test mode
   const [devTargets, setDevTargets] = useState<HeistTarget[]>([]);
@@ -631,6 +634,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
       .emit('nearby:check', { latitude, longitude }, (err: Error | null, result) => {
         checkInFlight.current = false;
         if (!err) setServerNearby(result.target);
+        setLastNearbyCheck({
+          at: Date.now(),
+          latitude,
+          longitude,
+          found: err ? null : result.target ? `${result.target.model?.name ?? result.target.id} (${result.distanceMeters} m)` : null,
+          error: !!err,
+        });
       });
   }, []);
 
@@ -868,6 +878,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setSimulateAtSecurityScan,
         socketConnected,
         refreshNearby: () => checkNearbyRef.current(true),
+        lastNearbyCheck,
         simulatedTarget,
         setSimulatedTarget,
         dismissNotification,

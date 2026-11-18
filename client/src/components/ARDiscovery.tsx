@@ -5,6 +5,7 @@ import type { HeistTarget } from '@mirage/shared';
 import { RarityBadge } from './ui/shared';
 import { PermissionHowTo } from './PermissionGate';
 import { startCameraScene, CameraScene } from './ar/cameraScene';
+import { calculateDistanceMeters } from '../utils/useGeolocation';
 
 /**
  * The camera: the only way to find objects and the security scanner.
@@ -54,6 +55,10 @@ export function ARDiscovery() {
     securityScan,
     securityNearby,
     submitSecurityAnswer,
+    geo,
+    socketConnected,
+    lastNearbyCheck,
+    devTargets,
   } = useGame();
 
   // ── What is in range right now ─────────────────────────────────────
@@ -191,8 +196,8 @@ export function ARDiscovery() {
     if (phase !== 'searching' || subject || !candidate || !cameraRef.current) return;
     setSubject(candidate);
     setPhase('placed');
-    logDebug(`${candidate.name} in range`);
-    void cameraRef.current.show(candidate.modelPath, candidate.modelScale);
+    logDebug(`${candidate.name} in range, loading ${candidate.modelPath ?? '(fallback model)'}`);
+    cameraRef.current.show(candidate.modelPath, candidate.modelScale).catch((err) => logDebug(`show failed: ${err}`));
   }, [phase, subject, candidate, logDebug]);
 
   // ── What was shown is no longer valid (teammate collected it, scan ended / cleared) ──
@@ -279,15 +284,38 @@ export function ARDiscovery() {
     return () => clearTimeout(timer);
   }, [phase, backToSearching]);
 
+  // Debug + test mode only (the object list is only sent when dev tools are on): closest object
+  const nearestDev =
+    debugEnabled && devTargets.length && geo.latitude !== null && geo.longitude !== null
+      ? devTargets
+          .filter((t) => !team?.collectedTargetIds.includes(t.id))
+          .map((t) => ({
+            name: t.model?.name ?? t.id,
+            radius: t.radiusMeters,
+            distance: Math.round(calculateDistanceMeters(geo.latitude!, geo.longitude!, t.latitude, t.longitude)),
+          }))
+          .sort((a, b) => a.distance - b.distance)[0] ?? null
+      : null;
+
   if (!cameraOpen) return null;
 
   const isSecurity = subject?.kind === 'security';
   const cameraRunning = phase !== 'starting' && phase !== 'blocked' && phase !== 'error';
+  // Searching status: only problems that stop the search are named (never whether something is near)
+  const searchStatus = geo.error
+    ? 'Location is off · turn it on to search'
+    : geo.latitude === null
+    ? 'Waiting for GPS…'
+    : !socketConnected
+    ? 'Offline · reconnecting…'
+    : (geo.accuracy ?? 0) > 40
+    ? 'Weak GPS · move into the open'
+    : 'Scanning…';
   const hint =
     phase === 'starting'
       ? 'Starting camera…'
       : phase === 'searching'
-      ? 'Scanning…'
+      ? searchStatus
       : phase === 'placed' && subject
       ? isSecurity
         ? subject.question
@@ -298,9 +326,27 @@ export function ARDiscovery() {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col select-none overflow-hidden bg-mirage-bg">
-      {debugEnabled && debugLines.length > 0 && (
-        <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono">
-          <div>phase={phase} subject={subject?.kind ?? '-'}</div>
+      {debugEnabled && (
+        <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono break-all">
+          <div>phase={phase} subject={subject?.name ?? '-'} candidate={candidate?.name ?? '-'}</div>
+          <div>
+            gps={geo.latitude?.toFixed(6) ?? '-'},{geo.longitude?.toFixed(6) ?? '-'} ±{Math.round(geo.accuracy ?? 0)}m age=
+            {geo.timestamp ? Math.round((Date.now() - geo.timestamp) / 1000) + 's' : '-'} {geo.error ? `err=${geo.error}` : ''}
+          </div>
+          <div>socket={socketConnected ? 'up' : 'DOWN'}</div>
+          <div>
+            last check:{' '}
+            {lastNearbyCheck
+              ? `${Math.round((Date.now() - lastNearbyCheck.at) / 1000)}s ago → ${
+                  lastNearbyCheck.error ? 'ERROR/timeout' : lastNearbyCheck.found ?? 'nothing in range'
+                }`
+              : 'none yet'}
+          </div>
+          {nearestDev && (
+            <div>
+              nearest (test mode): {nearestDev.name} {nearestDev.distance} m (radius {nearestDev.radius} m)
+            </div>
+          )}
           {debugLines.map((line, i) => (
             <div key={i}>{line}</div>
           ))}
