@@ -9,6 +9,7 @@ import { HowToPlayPage } from './pages/HowToPlayPage';
 import { ARDiscovery } from './components/ARDiscovery';
 import { NotificationPanel } from './components/NotificationPanel';
 import { PermissionGate } from './components/PermissionGate';
+import { PullToRefresh } from './components/PullToRefresh';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { fetchAuthConfig, AuthConfig } from './services/api';
 
@@ -186,14 +187,14 @@ function MainAppShell() {
     // Fixed to the visible screen height: only <main> scrolls, so the page itself never bounces
     // on a pull-down (which used to push the header off-screen and lift the bottom bar).
     <div className="fixed inset-0 h-[100dvh] bg-mirage-bg text-mirage-text flex flex-col max-w-md mx-auto select-none">
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-6">
+      <PullToRefresh className="px-4 pt-3 pb-6">
         {activeTab === 'home' && <HomePage />}
         {activeTab === 'clues' && <CluesPage />}
         {activeTab === 'inventory' && <InventoryPage />}
         {activeTab === 'leaderboard' && <LeaderboardPage />}
         {activeTab === 'team' && <TeamPage />}
         {activeTab === 'howto' && <HowToPlayPage />}
-      </main>
+      </PullToRefresh>
 
       {/* Fullscreen AR Discovery Experience (Triggered ONLY by FIND IN AR) */}
       <ARDiscovery />
