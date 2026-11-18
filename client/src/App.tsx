@@ -5,13 +5,14 @@ import { CluesPage } from './pages/CluesPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { TeamPage } from './pages/TeamPage';
+import { HowToPlayPage } from './pages/HowToPlayPage';
 import { ARDiscovery } from './components/ARDiscovery';
 import { NotificationPanel } from './components/NotificationPanel';
 import { PermissionGate } from './components/PermissionGate';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { fetchAuthConfig, AuthConfig } from './services/api';
 
-type Tab = 'home' | 'clues' | 'inventory' | 'leaderboard' | 'team';
+type Tab = 'home' | 'clues' | 'inventory' | 'leaderboard' | 'team' | 'howto';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'home', label: 'Brief' },
@@ -19,6 +20,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'inventory', label: 'Vault' },
   { id: 'leaderboard', label: 'Wanted' },
   { id: 'team', label: 'Crew' },
+  { id: 'howto', label: 'How to Play' },
 ];
 
 function LoginScreen() {
@@ -189,6 +191,7 @@ function MainAppShell() {
         {activeTab === 'inventory' && <InventoryPage />}
         {activeTab === 'leaderboard' && <LeaderboardPage />}
         {activeTab === 'team' && <TeamPage />}
+        {activeTab === 'howto' && <HowToPlayPage />}
       </main>
 
       {/* Fullscreen AR Discovery Experience (Triggered ONLY by FIND IN AR) */}
@@ -203,7 +206,7 @@ function MainAppShell() {
       {/* Five main tabs (bottom bar) */}
       <nav
         aria-label="Main"
-        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 bg-ink-deep border-t border-mirage-border grid grid-cols-5 pb-safe"
+        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 bg-ink-deep border-t border-mirage-border grid grid-cols-6 pb-safe"
       >
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
@@ -212,7 +215,7 @@ function MainAppShell() {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               aria-current={active ? 'page' : undefined}
-              className={`min-h-[60px] flex items-center justify-center border-t-[3px] text-[10px] font-bold tracking-[0.12em] uppercase transition-colors ${
+              className={`min-h-[60px] px-0.5 flex items-center justify-center text-center leading-tight border-t-[3px] text-[10px] font-bold tracking-[0.08em] uppercase transition-colors ${
                 active ? 'border-alarm text-mirage-text' : 'border-transparent text-mirage-textMuted hover:text-mirage-text'
               }`}
             >

@@ -53,12 +53,8 @@ export function LeaderboardPage() {
       <div className="space-y-5 pb-6">
         {/* Header */}
         <header className="text-center pt-2 pb-3 border-b border-dashed border-mirage-border">
-          <div className="label">CAMPUS SECURITY BULLETIN</div>
           <h1 className="font-display text-[46px] leading-[1.05] tracking-[0.08em] text-mirage-accent">MOST WANTED</h1>
-          <div className="label flex items-center justify-center gap-1.5">
-            <span className="w-1.5 h-1.5 bg-mirage-success animate-pulse" />
-            UPDATED LIVE{totalTeams ? ` · ${totalTeams} CREWS AT LARGE` : ''}
-          </div>
+          {totalTeams > 0 && <div className="label">{totalTeams} CREWS AT LARGE</div>}
         </header>
 
         {/* 1. Top 3 posters */}

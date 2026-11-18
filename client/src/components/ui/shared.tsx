@@ -51,9 +51,9 @@ export function StatCard({ label, value, sublabel, icon, accent }: StatCardProps
 }
 
 // ── PageHeader ───────────────────────────────────────────────────────
-// "CASE 26 · FILE 02" kicker, big block title, optional right-hand note.
+// Optional "CASE 26 · FILE 02" kicker, big block title, optional right-hand note.
 interface PageHeaderProps {
-  file: string;
+  file?: string;
   title: string;
   right?: React.ReactNode;
 }
@@ -62,7 +62,7 @@ export function PageHeader({ file, title, right }: PageHeaderProps) {
   return (
     <header className="flex items-end justify-between gap-3 pt-2 pb-3 border-b border-dashed border-mirage-border">
       <div className="min-w-0">
-        <div className="label">CASE 26 · {file}</div>
+        {file && <div className="label">CASE 26 · {file}</div>}
         <h1 className="font-display text-[34px] leading-[1.05] tracking-wide text-mirage-text uppercase">{title}</h1>
       </div>
       {right && <div className="shrink-0 text-[10px] tracking-[0.15em] uppercase text-mirage-textMuted text-right">{right}</div>}

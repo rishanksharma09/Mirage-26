@@ -4,6 +4,7 @@ import { Zap, Navigation, ShieldAlert, ShieldCheck, Bell, Flame, Camera } from '
 import { useGame } from '../context/GameContext';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
 import { RarityBadge, formatTime, PageTransition } from '../components/ui/shared';
+import { Directives } from '../components/Directives';
 
 export function HomePage() {
   const {
@@ -130,14 +131,16 @@ export function HomePage() {
         <header className="flex items-end justify-between gap-3 pt-2 pb-3 border-b border-dashed border-mirage-border">
           <div className="min-w-0">
             <div className="font-display text-[30px] leading-none tracking-[0.08em]">MIRAGE</div>
-            <div className="label mt-1 truncate">THE HEIST · {team.name}</div>
+            <div className="label mt-1 truncate">THE HEIST</div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-1.5 text-[10px] tracking-[0.2em] text-mirage-textMuted">
-              <span className={`w-2 h-2 ${socketConnected ? 'bg-mirage-success' : 'bg-mirage-accent animate-pulse'}`} />
-              {socketConnected ? 'LINE SECURE' : 'LINE DOWN'}
-            </div>
+            {!socketConnected && (
+              <div className="flex items-center gap-1.5 text-[10px] tracking-[0.2em] text-mirage-textMuted">
+                <span className="w-2 h-2 bg-mirage-accent animate-pulse" />
+                LINE DOWN
+              </div>
+            )}
             {/* Notifications */}
             <button
               onClick={openNotificationPanel}
@@ -227,6 +230,11 @@ export function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Briefing shown while waiting for the start signal */}
+        {gameStatus === 'not_started' && (
+          <Directives />
+        )}
 
         {/* 3. Power-up, Hot Zone, security scan */}
         <div className="space-y-3">

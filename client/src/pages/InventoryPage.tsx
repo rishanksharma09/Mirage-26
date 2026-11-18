@@ -34,7 +34,7 @@ export function InventoryPage() {
   return (
     <PageTransition>
       <div className="space-y-4 pb-6">
-        <PageHeader file="FILE 03" title="Loot Vault" right={<>{totalObjects} SECURED</>} />
+        <PageHeader title="Loot Vault" right={<>{totalObjects} SECURED</>} />
 
         {/* 1. Summary */}
         <div className="grid grid-cols-4 border border-mirage-border">

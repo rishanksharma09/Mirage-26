@@ -16,8 +16,7 @@ export function TeamPage() {
     <PageTransition>
       <div className="space-y-5 pb-6">
         <PageHeader
-          file="FILE 05"
-          title="Crew Dossier"
+          title="Crew"
           right={
             <button
               onClick={logout}
@@ -94,41 +93,6 @@ export function TeamPage() {
               </li>
             ))}
           </ul>
-        </section>
-
-        {/* 3. Rules */}
-        <section className="bg-mirage-surface border border-mirage-border p-4 space-y-3">
-          <h2 className="label !text-mirage-accent font-bold">OPERATIONAL DIRECTIVES</h2>
-          <ol className="space-y-2.5 text-[11px] text-mirage-textSecondary leading-relaxed">
-            <li className="flex gap-2.5">
-              <span className="font-display text-base text-mirage-accent leading-none">01</span>
-              <span>
-                <strong className="text-mirage-text">150-minute heist.</strong> Crews race to secure as many campus objects as
-                possible before the vault closes.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <span className="font-display text-base text-mirage-accent leading-none">02</span>
-              <span>
-                <strong className="text-mirage-text">Get close.</strong> The camera only unlocks when your crew is within 20 meters
-                of an object.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <span className="font-display text-base text-mirage-accent leading-none">03</span>
-              <span>
-                <strong className="text-mirage-text">Crack the question.</strong> Tap the object in AR to see its question. Answer it
-                to bank points and unlock the next lead.
-              </span>
-            </li>
-            <li className="flex gap-2.5">
-              <span className="font-display text-base text-mirage-accent leading-none">04</span>
-              <span>
-                <strong className="text-mirage-text">Security sweeps.</strong> If a surprise sweep is called, reach the checkpoint
-                before the deadline or lose 100 points.
-              </span>
-            </li>
-          </ol>
         </section>
       </div>
     </PageTransition>
