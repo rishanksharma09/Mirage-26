@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Zap, Navigation, ShieldAlert, ShieldCheck, Bell, Flame, Camera } from 'lucide-react';
+import { Zap, Navigation, ShieldAlert, Bell, Flame, Camera, Lock } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
-import { RarityBadge, formatTime, PageTransition } from '../components/ui/shared';
+import { formatTime, PageTransition } from '../components/ui/shared';
 import { Directives } from '../components/Directives';
 
 export function HomePage() {
@@ -11,14 +10,12 @@ export function HomePage() {
     team,
     activeClues,
     geo,
-    nearbyTarget,
     devTargets,
     simulatedTarget,
     setSimulatedTarget,
     simulateAtSecurityScan,
     setSimulateAtSecurityScan,
     socketConnected,
-    refreshNearby,
     gameStatus,
     gameStartedAt,
     gameEndsAt,
@@ -28,9 +25,7 @@ export function HomePage() {
     myRank,
     totalTeams,
     securityScan,
-    securityNearby,
-    openSecurityScanner,
-    openAR,
+    openCamera,
     collectionHistory,
     notifications,
     openNotificationPanel,
@@ -61,10 +56,6 @@ export function HomePage() {
     hotZone && geo.latitude !== null && geo.longitude !== null
       ? Math.round(calculateDistanceMeters(geo.latitude, geo.longitude, hotZone.latitude, hotZone.longitude))
       : null;
-  const nearbyInHotZone =
-    !!hotZone &&
-    !!nearbyTarget &&
-    calculateDistanceMeters(hotZone.latitude, hotZone.longitude, nearbyTarget.latitude, nearbyTarget.longitude) <= hotZone.radiusMeters;
 
   if (!team) return null;
 
@@ -72,9 +63,6 @@ export function HomePage() {
 
   // Rare objects count
   const rareCount = collectionHistory.filter((c) => c.rarity === 'rare').length;
-
-  // nearbyTarget: any uncollected object whose geofence the team is inside (server-checked), clued or not
-  const isBonusFind = !!nearbyTarget && !activeClues.some((c) => c.clue.targetId === nearbyTarget.id);
 
   // Test mode (server ALLOW_DEV_LOGIN=true only) cycles:
   // off -> at a clued object -> at a bonus (unclued) object -> at the security checkpoint (if a scan runs) -> off
@@ -231,6 +219,22 @@ export function HomePage() {
           </div>
         </section>
 
+        {/* The camera: the only way to find objects and the security scanner */}
+        {gameStatus === 'running' ? (
+          <button onClick={openCamera} className="btn btn-alarm w-full !min-h-[72px] !text-base">
+            <Camera className="w-6 h-6" />
+            <span>OPEN CAMERA</span>
+          </button>
+        ) : (
+          <button
+            disabled
+            className="w-full min-h-[72px] flex items-center justify-center gap-2 border border-dashed border-mirage-borderLight text-mirage-textMuted text-[11px] font-bold tracking-[0.2em] uppercase cursor-not-allowed"
+          >
+            <Lock className="w-4 h-4" />
+            {gameStatus === 'ended' ? 'Camera offline · heist over' : 'Camera available when the heist starts'}
+          </button>
+        )}
+
         {/* Briefing shown while waiting for the start signal */}
         {gameStatus === 'not_started' && (
           <Directives />
@@ -288,119 +292,26 @@ export function HomePage() {
                   </span>
                 </div>
                 <p className="font-type text-[13px] leading-snug">
-                  {securityNearby.scan ? (
-                    <>You're at the checkpoint. Open the scanner and tap it to check in.</>
+                  Guards are checking IDs. Go to <strong className="font-bold">{securityScan.designatedLocationName}</strong>, open
+                  your camera and find the security scanner there before the deadline.
+                </p>
+                {/* Distance to the (publicly announced) checkpoint */}
+                <div className="text-[11px] bg-black/25 px-2.5 py-2">
+                  {scanDistance === null ? (
+                    'Waiting for GPS…'
                   ) : (
                     <>
-                      Guards are checking IDs. Go to <strong className="font-bold">{securityScan.designatedLocationName}</strong> and
-                      scan the security scanner there before the deadline.
+                      <strong className="font-bold">{formatDistance(scanDistance)}</strong> from the checkpoint
                     </>
                   )}
-                </p>
-                {/* Distance to the checkpoint (what decides whether the scanner can be opened) */}
-                {!securityNearby.scan && (
-                  <div className="flex items-center justify-between gap-2 text-[11px] bg-black/25 px-2.5 py-2">
-                    <span>
-                      {scanDistance === null ? (
-                        'Waiting for GPS…'
-                      ) : scanDistance <= securityScan.radiusMeters ? (
-                        <>You look close enough ({formatDistance(scanDistance)}). Confirming…</>
-                      ) : (
-                        <>
-                          <strong className="font-bold">{formatDistance(scanDistance)}</strong> from the checkpoint · get within{' '}
-                          {securityScan.radiusMeters} m
-                        </>
-                      )}
-                    </span>
-                    <button
-                      onClick={refreshNearby}
-                      className="shrink-0 min-h-[32px] text-[10px] font-bold uppercase tracking-[0.1em] underline underline-offset-2"
-                    >
-                      Check again
-                    </button>
-                  </div>
-                )}
-                <button onClick={securityNearby.scan ? openSecurityScanner : openNotificationPanel} className="btn btn-ink w-full">
-                  {securityNearby.scan ? 'OPEN SCANNER' : 'SECURITY DETAILS'}
+                </div>
+                <button onClick={openNotificationPanel} className="btn btn-ink w-full">
+                  SECURITY DETAILS
                 </button>
               </div>
             </div>
           )}
         </div>
-
-        {/* SECURITY CHECKPOINT: inside the active scan's area and not yet cleared */}
-        {scanPending && securityNearby.scan && (
-          <div className="paper relative p-4 animate-fade-in border-t-[6px] border-alarm">
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-alarm-bright opacity-75" />
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-alarm" />
-              </span>
-              <span className="label !text-alarm !tracking-[0.2em] font-bold">CHECKPOINT DETECTED</span>
-            </div>
-            <div className="font-display text-2xl uppercase leading-tight">Scanner in range</div>
-            <p className="font-type text-[13px] text-ink-muted mt-1 mb-3">
-              The security scanner is here. Find it with your camera and tap it to check in.
-            </p>
-            <button onClick={openSecurityScanner} className="btn btn-alarm w-full">
-              <ShieldCheck className="w-4 h-4" />
-              <span>OPEN SCANNER</span>
-            </button>
-          </div>
-        )}
-
-        {/* 4. Nearby object */}
-        <AnimatePresence>
-          {nearbyTarget && gameStatus === 'running' && (
-            <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -16, scale: 0.95 }}
-              transition={{ duration: 0.35, ease: 'easeOut' }}
-              className={`paper relative p-4 ${nearbyTarget.rarity === 'rare' ? 'border-t-[6px] border-loot' : ''}`}
-            >
-              <div className="flex items-start justify-between gap-2 mb-3">
-                <span className="label !tracking-[0.2em] font-bold">{isBonusFind ? 'BONUS SIGNAL' : 'SIGNAL'}</span>
-                <div className="flex items-center gap-1.5">
-                  {nearbyInHotZone && hotZone && (
-                    <span className="text-[9px] font-bold tracking-[0.15em] px-1.5 py-0.5 bg-hot text-ink flex items-center gap-0.5">
-                      <Flame className="w-3 h-3" />×{hotZone.multiplier}
-                    </span>
-                  )}
-                  <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />
-                </div>
-              </div>
-
-              <div className="flex gap-4 items-center">
-                <Radar />
-                <div className="min-w-0 flex-1">
-                  <div className="font-display text-[26px] leading-none uppercase">Target in range</div>
-                  <p className="font-type text-[13px] leading-snug text-ink-muted mt-1.5">
-                    {isBonusFind
-                      ? 'An object off your clue list is hiding here. Secure it to draw a new lead; your clues stay active.'
-                      : 'You are close to a hidden collectible. Open the camera to reveal it.'}
-                  </p>
-                </div>
-              </div>
-
-              <button onClick={() => openAR(nearbyTarget)} className="btn btn-ink w-full mt-4">
-                <Camera className="w-4 h-4" />
-                <span>FIND IN AR</span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Placeholder while no object is in range */}
-        {!nearbyTarget && gameStatus === 'running' && (
-          <div className="border border-dashed border-mirage-borderLight px-4 py-6 flex flex-col items-center text-center gap-2">
-            <Navigation className="w-5 h-5 text-mirage-textMuted animate-pulse" />
-            <div className="text-[10px] font-bold tracking-[0.2em] text-mirage-textMuted">NO SIGNAL YET</div>
-            <p className="font-type text-[13px] leading-snug text-mirage-textMuted">
-              When you get close to an object, it will show up here. Follow your clues to find one.
-            </p>
-          </div>
-        )}
 
         {/* 5. GPS status & test-mode toggle */}
         <div className="pt-3 border-t border-dashed border-mirage-border flex items-center justify-between gap-2 text-[10px] text-mirage-textMuted">
@@ -430,22 +341,5 @@ export function HomePage() {
         </div>
       </div>
     </PageTransition>
-  );
-}
-
-/** Paper radar with a sweep and a blip: decoration for the "target in range" card. */
-function Radar() {
-  return (
-    <svg aria-hidden="true" width="88" height="88" viewBox="0 0 92 92" className="shrink-0">
-      <circle cx="46" cy="46" r="44" fill="none" stroke="#1B1A17" strokeWidth="1.5" />
-      <circle cx="46" cy="46" r="30" fill="none" stroke="#1B1A17" strokeWidth="1" strokeDasharray="3 3" />
-      <circle cx="46" cy="46" r="15" fill="none" stroke="#1B1A17" strokeWidth="1" strokeDasharray="3 3" />
-      <line x1="2" y1="46" x2="90" y2="46" stroke="#1B1A17" strokeWidth="0.6" />
-      <line x1="46" y1="2" x2="46" y2="90" stroke="#1B1A17" strokeWidth="0.6" />
-      <g className="animate-spin" style={{ transformOrigin: '46px 46px', animationDuration: '3s' }}>
-        <path d="M46 46 L46 2 A44 44 0 0 1 84 24 Z" fill="#B3261E" opacity="0.25" />
-      </g>
-      <circle cx="58" cy="34" r="5" fill="#B3261E" className="animate-pulse" />
-    </svg>
   );
 }

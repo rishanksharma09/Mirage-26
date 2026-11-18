@@ -15,12 +15,12 @@ export function Directives() {
       text: 'When the heist starts, your crew gets up to 3 clues in the Clues tab. Each one points to a hidden object somewhere on campus.',
     },
     {
-      title: 'Get close.',
-      text: 'When you are near an object, the Brief page lights up and the FIND IN AR button unlocks. Keep location on.',
+      title: 'Search with your camera.',
+      text: 'Objects can only be found through the camera. Work out where a clue points, go there and tap OPEN CAMERA on the Brief page. Nothing warns you: if you are in the right spot, the object appears in your camera. Keep location on.',
     },
     {
       title: 'Crack the question.',
-      text: 'Tap the object in AR to see its question. A correct answer banks the points and unlocks a new clue. Too many wrong guesses lock you out for a minute.',
+      text: 'Tap the object in the camera to see its question. A correct answer banks the points and unlocks a new clue. Too many wrong guesses lock you out for a minute.',
     },
     {
       title: 'Bonus finds & rare loot.',

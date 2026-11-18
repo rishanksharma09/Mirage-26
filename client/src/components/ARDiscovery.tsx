@@ -1,43 +1,23 @@
 import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Crosshair,
-  X,
-  AlertCircle,
-  HelpCircle,
-  ChevronRight,
-  Camera,
-  Box,
-  Scan,
-  LogOut,
-  ShieldCheck,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
-} from 'lucide-react';
+import { Crosshair, X, AlertCircle, HelpCircle, ChevronRight, Camera, Scan, LogOut, ShieldCheck } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import type { HeistTarget } from '@mirage/shared';
 import { RarityBadge } from './ui/shared';
 import { PermissionHowTo } from './PermissionGate';
-import { startCameraScene, requestOrientationPermission, ScanGuide } from './ar/cameraScene';
+import { startCameraScene, CameraScene } from './ar/cameraScene';
 
 /**
- * Camera view for finding something and tapping it. Used for both:
- *   - a game object (tap → question → collect), and
- *   - the security scanner during a security scan (tap → check-in; a question only if the
- *     organisers set one).
+ * The camera: the only way to find objects and the security scanner.
  *
- * Steps (the same on every phone):
- *   1. intro     - player taps "Open Camera" (needed for the camera and, on iPhone, motion access)
- *   2. scanning  - it is hidden somewhere around the player; an arrow and a signal meter guide
- *                  them to it, and it materialises when they face it
- *   3. placed    - visible; tap it
- *   4. question  - question to answer, or (no question) the check-in being verified
- *   5. success   - done; the camera closes and the game continues
+ *   1. searching - camera feed only. Nothing is hinted: if nothing is in range, nothing shows.
+ *   2. placed    - the player is in range of an object (or the security scanner during a scan);
+ *                  it materialises in front of them. Tap it.
+ *   3. question  - question to answer, or (scanner without a question) the check-in being verified
+ *   4. success   - done; after a moment the camera goes back to searching
  *
- * Modes: 'camera' (camera feed + motion sensors) or 'viewer' (no camera: plain 3D view).
+ * The scanner takes priority over an object when both are in range (missing it costs points).
  */
-type Mode = 'camera' | 'viewer';
-type Phase = 'intro' | 'starting' | 'scanning' | 'placed' | 'question' | 'success';
+type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
 const GHOST_CLICK_MS = 600;
@@ -45,18 +25,17 @@ const SCANNER_MODEL = '/models/security_scanner.glb';
 /** The scanner is shown bigger than regular objects (1 = normal object size, ~0.55 m). */
 const SCANNER_SCALE = 2;
 
-/** What is being found: a game object or the security scanner. */
+/** What was found: a game object or the security scanner. */
 interface Subject {
   key: string;
   kind: 'object' | 'security';
+  target: HeistTarget | null;
   name: string;
   modelPath?: string;
   modelScale?: number;
   /** null: tapping it is enough (no question). */
   question: string | null;
   badge: ReactNode;
-  introTitle: string;
-  introText: string;
 }
 
 interface SuccessInfo {
@@ -67,36 +46,25 @@ interface SuccessInfo {
 
 export function ARDiscovery() {
   const {
-    arTarget,
-    closeAR,
+    team,
+    cameraOpen,
+    closeCamera,
+    nearbyTarget,
     collectTarget,
-    securityScannerOpen,
-    closeSecurityScanner,
     securityScan,
     securityNearby,
     submitSecurityAnswer,
   } = useGame();
 
-  // ── What we're showing ─────────────────────────────────────────────
+  // ── What is in range right now ─────────────────────────────────────
   const securityQuestion = (securityNearby.scan?.question || securityScan.question || '').trim();
-  const subject: Subject | null = useMemo(() => {
-    if (arTarget) {
-      return {
-        key: `object:${arTarget.id}`,
-        kind: 'object',
-        name: arTarget.model?.name || 'Object',
-        modelPath: arTarget.model?.path,
-        modelScale: arTarget.model?.scale,
-        question: arTarget.question,
-        badge: <RarityBadge rarity={arTarget.rarity} showPoints={arTarget.points} />,
-        introTitle: 'Object signal locked',
-        introText: `Open your camera to reveal the ${arTarget.model?.name} hidden here, then tap it to crack its question.`,
-      };
-    }
-    if (securityScannerOpen && securityScan.active) {
+  const scannerInRange = securityScan.active && !team?.securityScanCleared && !!securityNearby.scan;
+  const candidate: Subject | null = useMemo(() => {
+    if (scannerInRange) {
       return {
         key: `security:${securityScan.id}`,
         kind: 'security',
+        target: null,
         name: 'Security Scanner',
         modelPath: SCANNER_MODEL,
         modelScale: SCANNER_SCALE,
@@ -106,33 +74,37 @@ export function ARDiscovery() {
             Security
           </span>
         ),
-        introTitle: 'Security checkpoint',
-        introText: securityQuestion
-          ? 'Open your camera, find the security scanner and tap it to answer the security question.'
-          : 'Open your camera, find the security scanner and tap it to check in.',
+      };
+    }
+    if (nearbyTarget) {
+      return {
+        key: `object:${nearbyTarget.id}`,
+        kind: 'object',
+        target: nearbyTarget,
+        name: nearbyTarget.model?.name || 'Object',
+        modelPath: nearbyTarget.model?.path,
+        modelScale: nearbyTarget.model?.scale,
+        question: nearbyTarget.question,
+        badge: <RarityBadge rarity={nearbyTarget.rarity} showPoints={nearbyTarget.points} />,
       };
     }
     return null;
-  }, [arTarget, securityScannerOpen, securityScan.active, securityScan.id, securityQuestion]);
+  }, [scannerInRange, securityScan.id, securityQuestion, nearbyTarget]);
 
   const sceneRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraRef = useRef<CameraScene | null>(null);
 
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [phase, setPhase] = useState<Phase>('intro');
-  const [startError, setStartError] = useState<string | null>(null);
-  // The player blocked camera access: ask them to allow it instead of opening the camera view
-  const [cameraBlocked, setCameraBlocked] = useState(false);
-  // Search guidance (arrow + signal) while the thing is still hidden
-  const [guide, setGuide] = useState<ScanGuide | null>(null);
-
+  const [phase, setPhase] = useState<Phase>('starting');
+  // Once something appears it stays locked in until it is done, closed or no longer valid,
+  // so a GPS wobble doesn't snatch it away mid-question.
+  const [subject, setSubject] = useState<Subject | null>(null);
   const [userAnswer, setUserAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
 
-  const sceneCleanupRef = useRef<(() => void) | null>(null);
-  const phaseRef = useRef<Phase>('intro');
+  const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
@@ -151,43 +123,87 @@ export function ARDiscovery() {
     [debugEnabled]
   );
 
-  // Reset when something new is opened
-  useEffect(() => {
-    if (!subject) return;
-    setMode(null);
-    setPhase('intro');
-    setStartError(null);
-    setCameraBlocked(false);
+  const stopCamera = useCallback(() => {
+    cameraRef.current?.dispose();
+    cameraRef.current = null;
+  }, []);
+
+  /** Drop whatever is shown and keep searching. */
+  const backToSearching = useCallback(() => {
+    cameraRef.current?.clear();
+    setSubject(null);
     setUserAnswer('');
     setAnswerError(null);
     setSuccess(null);
-    setGuide(null);
-  }, [subject?.key]);
-
-  const stopEverything = useCallback(() => {
-    sceneCleanupRef.current?.();
-    sceneCleanupRef.current = null;
+    phaseRef.current = 'searching';
+    setPhase('searching');
   }, []);
 
-  // Always release the camera when this screen closes (unmount, logout, scan ended, etc.)
-  useEffect(() => () => stopEverything(), [stopEverything]);
-  useEffect(() => {
-    if (!subject) stopEverything();
-  }, [subject, stopEverything]);
+  const exit = useCallback(() => {
+    stopCamera();
+    closeCamera();
+  }, [stopCamera, closeCamera]);
 
-  const finish = useCallback(() => {
-    stopEverything();
-    if (subjectRef.current?.kind === 'security' || (!subjectRef.current && securityScannerOpen)) closeSecurityScanner();
-    else closeAR();
-  }, [stopEverything, closeAR, closeSecurityScanner, securityScannerOpen]);
-
-  // The scan ended (deadline / admin) while the scanner was open and not yet done: close it
-  useEffect(() => {
-    if (securityScannerOpen && !securityScan.active && !arTarget) {
-      stopEverything();
-      closeSecurityScanner();
+  // ── Starting the camera ────────────────────────────────────────────
+  const openQuestionRef = useRef<() => void>(() => {});
+  const start = useCallback(async () => {
+    stopCamera();
+    setSubject(null);
+    setSuccess(null);
+    setPhase('starting');
+    // Wait until React has rendered the video element and scene container
+    for (let i = 0; i < 10 && (!sceneRef.current || !videoRef.current); i++) {
+      await new Promise((r) => requestAnimationFrame(r));
     }
-  }, [securityScannerOpen, securityScan.active, arTarget, stopEverything, closeSecurityScanner]);
+    if (!sceneRef.current || !videoRef.current || !navigator.mediaDevices?.getUserMedia) {
+      setPhase('error');
+      return;
+    }
+    try {
+      cameraRef.current = await startCameraScene({
+        container: sceneRef.current,
+        video: videoRef.current,
+        onModelTapped: () => openQuestionRef.current(),
+        isTapBlocked,
+        onDebug: logDebug,
+      });
+      setPhase('searching');
+    } catch (err) {
+      console.warn('[AR] Camera start failed:', err);
+      const name = (err as { name?: string } | null)?.name;
+      setPhase(name === 'NotAllowedError' || name === 'SecurityError' ? 'blocked' : 'error');
+    }
+  }, [stopCamera, isTapBlocked, logDebug]);
+
+  useEffect(() => {
+    if (cameraOpen) void start();
+    else {
+      stopCamera();
+      setSubject(null);
+    }
+  }, [cameraOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Always release the camera when this unmounts (logout etc.)
+  useEffect(() => () => stopCamera(), [stopCamera]);
+
+  // ── Something came into range while searching: materialise it ───────
+  useEffect(() => {
+    if (phase !== 'searching' || subject || !candidate || !cameraRef.current) return;
+    setSubject(candidate);
+    setPhase('placed');
+    logDebug(`${candidate.name} in range`);
+    void cameraRef.current.show(candidate.modelPath, candidate.modelScale);
+  }, [phase, subject, candidate, logDebug]);
+
+  // ── What was shown is no longer valid (teammate collected it, scan ended / cleared) ──
+  useEffect(() => {
+    if (!subject || phase === 'success') return;
+    const gone =
+      subject.kind === 'object'
+        ? !!subject.target && !!team?.collectedTargetIds.includes(subject.target.id)
+        : !securityScan.active || !!team?.securityScanCleared;
+    if (gone) backToSearching();
+  }, [subject, phase, team?.collectedTargetIds, team?.securityScanCleared, securityScan.active, backToSearching]);
 
   // ── Submitting (answer or check-in) ────────────────────────────────
   const submit = useCallback(
@@ -197,8 +213,8 @@ export function ARDiscovery() {
       setSubmitting(true);
       setAnswerError(null);
 
-      if (current.kind === 'object' && arTarget) {
-        const result = await collectTarget(arTarget.id, answer);
+      if (current.kind === 'object' && current.target) {
+        const result = await collectTarget(current.target.id, answer);
         setSubmitting(false);
         if (!result.success) return setAnswerError(result.message);
         const solved = result.clueCompleted ? 'Clue marked as collected. ' : 'Bonus find! Your existing clues stay active. ';
@@ -209,7 +225,7 @@ export function ARDiscovery() {
           : 'No further leads available right now.';
         setSuccess({
           title: 'OBJECT COLLECTED!',
-          subtitle: `+${result.points ?? arTarget.points} POINTS${result.bonus ? ` \u00b7 ${result.bonus}` : ''}`,
+          subtitle: `+${result.points ?? current.target.points} POINTS${result.bonus ? ` · ${result.bonus}` : ''}`,
           note: solved + next,
         });
       } else {
@@ -225,7 +241,7 @@ export function ARDiscovery() {
       phaseRef.current = 'success';
       setPhase('success');
     },
-    [arTarget, collectTarget, submitSecurityAnswer, submitting]
+    [collectTarget, submitSecurityAnswer, submitting]
   );
 
   // When the panel opened. The same touch that opens it is followed by the browser's own
@@ -234,18 +250,15 @@ export function ARDiscovery() {
   const questionOpenedAtRef = useRef(0);
 
   const openQuestion = useCallback(() => {
+    if (!subjectRef.current) return;
     // Update the ref immediately so 3D taps are blocked before React re-renders
     phaseRef.current = 'question';
     questionOpenedAtRef.current = performance.now();
     setAnswerError(null);
     setPhase('question');
     // Nothing to answer (security check-in without a question): check in straight away
-    if (subjectRef.current?.question === null) void submit('');
+    if (subjectRef.current.question === null) void submit('');
   }, [submit]);
-
-  // The camera view keeps the callback it was started with; route taps through a ref so they
-  // always use the latest handler (latest scan, latest answer state).
-  const openQuestionRef = useRef(openQuestion);
   openQuestionRef.current = openQuestion;
 
   const closeQuestion = useCallback(() => {
@@ -254,97 +267,28 @@ export function ARDiscovery() {
     setPhase('placed');
   }, []);
 
-  // ── Starting the camera (or 3D viewer) ─────────────────────────────
-  const startScene = async (withCamera: boolean) => {
-    const current = subjectRef.current;
-    if (!current) return;
-    // Ask for motion sensors FIRST: iPhone only allows this prompt directly inside a tap
-    const orientationAllowed = withCamera ? requestOrientationPermission() : Promise.resolve(false);
-    setGuide(null);
-    setStartError(null);
-    setPhase('starting');
-    setMode(withCamera ? 'camera' : 'viewer');
-    // Wait until React has rendered the scene container (and video element)
-    for (let i = 0; i < 10 && (!sceneRef.current || (withCamera && !videoRef.current)); i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    if (!sceneRef.current) {
-      setMode(null);
-      setPhase('intro');
-      setStartError('Could not display the object on this device.');
-      return;
-    }
-    try {
-      sceneCleanupRef.current = await startCameraScene({
-        container: sceneRef.current,
-        video: withCamera ? videoRef.current : null,
-        modelPath: current.modelPath,
-        modelScale: current.modelScale,
-        useOrientation: await orientationAllowed,
-        onModelTapped: () => {
-          logDebug(`${current.name} tapped`);
-          openQuestionRef.current();
-        },
-        isTapBlocked,
-        onPhase: (p) => setPhase((cur) => (cur === 'question' || cur === 'success' ? cur : p)),
-        onGuide: setGuide,
-        onDebug: logDebug,
-      });
-      // The plain 3D viewer shows it straight away; the camera view reports its own phases
-      if (!withCamera) setPhase('placed');
-    } catch (err) {
-      console.warn('[AR] Camera start failed:', err);
-      const name = (err as { name?: string } | null)?.name;
-      if (withCamera && (name === 'NotAllowedError' || name === 'SecurityError')) {
-        // Permission denied: tell the player to allow the camera (no silent fallback)
-        setMode(null);
-        setPhase('intro');
-        setCameraBlocked(true);
-      } else if (withCamera) {
-        setStartError('Camera unavailable on this device. Showing the 3D view instead.');
-        await startScene(false);
-      } else {
-        setMode(null);
-        setPhase('intro');
-        setStartError('Could not display the object on this device.');
-      }
-    }
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (userAnswer.trim()) void submit(userAnswer.trim());
   };
 
-  // Switch off the camera and continue shortly after success
+  // After success, go back to searching shortly (the camera stays open)
   useEffect(() => {
     if (phase !== 'success') return;
-    const timer = setTimeout(finish, AUTO_CONTINUE_MS);
+    const timer = setTimeout(backToSearching, AUTO_CONTINUE_MS);
     return () => clearTimeout(timer);
-  }, [phase, finish]);
+  }, [phase, backToSearching]);
 
-  if (!subject) return null;
+  if (!cameraOpen) return null;
 
-  const isSecurity = subject.kind === 'security';
-  const debugBox = debugEnabled && debugLines.length > 0 && (
-    <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono">
-      <div>phase={phase} mode={mode ?? '-'} subject={subject.kind}</div>
-      {debugLines.map((line, i) => (
-        <div key={i}>{line}</div>
-      ))}
-    </div>
-  );
-  const showScene = mode === 'camera' || mode === 'viewer';
+  const isSecurity = subject?.kind === 'security';
+  const cameraRunning = phase !== 'starting' && phase !== 'blocked' && phase !== 'error';
   const hint =
     phase === 'starting'
       ? 'Starting camera…'
-      : phase === 'scanning'
-      ? guide
-        ? guide.signal > 0.8
-          ? 'Signal locked. Hold steady…'
-          : 'Look around: follow the arrow to the signal'
-        : 'Scanning the area…'
-      : phase === 'placed'
+      : phase === 'searching'
+      ? 'Scanning…'
+      : phase === 'placed' && subject
       ? isSecurity
         ? subject.question
           ? 'Tap the scanner to answer the security question'
@@ -354,14 +298,21 @@ export function ARDiscovery() {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col select-none overflow-hidden bg-mirage-bg">
-      {debugBox}
+      {debugEnabled && debugLines.length > 0 && (
+        <div className="absolute top-24 left-4 right-4 z-40 pointer-events-none p-2 rounded-lg bg-black/80 text-[10px] leading-relaxed text-lime-300 font-mono">
+          <div>phase={phase} subject={subject?.kind ?? '-'}</div>
+          {debugLines.map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </div>
+      )}
 
-      {/* Camera feed + 3D canvas */}
-      {mode === 'camera' && <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />}
-      {showScene && <div ref={sceneRef} className="absolute inset-0" />}
+      {/* Camera feed + 3D layer */}
+      <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+      <div ref={sceneRef} className="absolute inset-0" />
 
-      {/* Viewfinder corners while searching / aiming */}
-      {showScene && (phase === 'scanning' || phase === 'placed') && <Viewfinder locked={phase === 'placed'} />}
+      {/* Viewfinder corners */}
+      {cameraRunning && phase !== 'success' && <Viewfinder locked={phase === 'placed' || phase === 'question'} />}
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 z-20 bg-ink-deep/90 border-b border-mirage-border">
@@ -380,14 +331,14 @@ export function ARDiscovery() {
               <div className="text-[10px] font-bold tracking-[0.25em] text-mirage-text">
                 {isSecurity ? 'SECURITY CHECKPOINT' : 'OPTICAL SCAN'}
               </div>
-              <div className="font-display text-lg leading-tight uppercase truncate">{subject.name}</div>
+              <div className="font-display text-lg leading-tight uppercase truncate">{subject ? subject.name : 'Camera'}</div>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {subject.badge}
+            {subject?.badge}
             <button
-              onClick={finish}
-              aria-label="Close"
+              onClick={exit}
+              aria-label="Close camera"
               className="w-11 h-11 flex items-center justify-center border border-mirage-border text-mirage-text hover:border-paper"
             >
               <X className="w-4 h-4" />
@@ -396,73 +347,60 @@ export function ARDiscovery() {
         </div>
       </div>
 
-      {/* 1. Intro */}
-      {phase === 'intro' && (
+      {/* Camera blocked or unavailable */}
+      {(phase === 'blocked' || phase === 'error') && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 pt-20 pb-6">
-          <div className={`paper relative w-full max-w-xs p-5 pt-6 space-y-4 -rotate-1 ${isSecurity ? 'border-t-[6px] border-alarm' : ''}`}>
-            {!isSecurity && <span className="tape" aria-hidden="true" />}
+          <div className="paper relative w-full max-w-xs p-5 pt-6 space-y-4 -rotate-1">
+            <span className="tape" aria-hidden="true" />
             <div className="flex items-center gap-2">
-              {isSecurity ? <ShieldCheck className="w-5 h-5 text-alarm" /> : <Scan className="w-5 h-5" />}
-              <span className="label !tracking-[0.2em] font-bold">{isSecurity ? 'CHECKPOINT' : 'SIGNAL LOCKED'}</span>
+              <AlertCircle className="w-5 h-5 text-alarm" />
+              <span className="label !tracking-[0.2em] font-bold">CAMERA OFFLINE</span>
             </div>
-            <h2 className="font-display text-[30px] leading-none uppercase">{subject.introTitle}</h2>
-            <p className="font-type text-[14px] leading-snug text-ink-muted">{subject.introText}</p>
-
-            {!window.isSecureContext && (
-              <div className="p-2.5 border-2 border-hot text-ink text-[11px]">
-                The camera only works over a secure (https://) connection. You can still use the 3D view.
-              </div>
-            )}
-
-            {startError && <div className="p-2.5 border-2 border-hot text-ink text-[11px]">{startError}</div>}
-
-            {cameraBlocked && (
+            {phase === 'blocked' ? (
               <div className="space-y-2" role="alert">
                 <div className="p-2.5 bg-alarm text-[#FFF6EC] text-[12px] font-bold leading-snug">
-                  Camera access is blocked. Please grant the location and camera access to play the game.
+                  Camera access is blocked. Objects can only be found with the camera, so please allow it.
                 </div>
                 <PermissionHowTo tone="paper" />
               </div>
+            ) : (
+              <p className="font-type text-[14px] leading-snug text-ink-muted">
+                {window.isSecureContext
+                  ? 'The camera could not start on this device. Close other apps using the camera and try again.'
+                  : 'The camera only works over a secure (https://) connection.'}
+              </p>
             )}
-
-            <div className="space-y-1 pt-1">
-              <button onClick={() => startScene(true)} className={`btn w-full ${isSecurity ? 'btn-alarm' : 'btn-ink'}`}>
-                <Camera className="w-4 h-4" />
-                <span>{cameraBlocked ? 'Try again' : 'Open Camera'}</span>
+            <div className="flex gap-2 pt-1">
+              <button onClick={exit} className="btn flex-1 border border-ink text-ink">
+                Close
               </button>
-              <button
-                onClick={() => startScene(false)}
-                className="w-full min-h-[44px] text-[11px] text-ink-muted underline underline-offset-2 flex items-center justify-center gap-1"
-              >
-                <Box className="w-3 h-3" />
-                Can't use the camera? View in 3D
+              <button onClick={() => void start()} className="btn btn-ink flex-1">
+                <Camera className="w-4 h-4" />
+                Try again
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {phase === 'scanning' && guide && guide.signal <= 0.8 && <SearchArrow guide={guide} />}
-
-      {/* 2-3. Guidance, with Exit and a backup button for tapping */}
+      {/* Status, with Exit and a backup button for tapping */}
       {hint && (
         <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pb-6 space-y-2 bg-gradient-to-t from-black/80 to-transparent">
           <div
             key={hint}
             className="animate-fade-in bg-ink-deep/90 border border-mirage-border px-3 py-3 text-center text-[11px] font-bold tracking-[0.15em] uppercase text-mirage-text pointer-events-none"
           >
-            {phase === 'scanning' && <Scan className="w-4 h-4 inline mr-1.5 text-mirage-accent animate-pulse" />}
+            {phase !== 'placed' && <Scan className="w-4 h-4 inline mr-1.5 text-mirage-accent animate-pulse" />}
             {phase === 'placed' && <Crosshair className="w-4 h-4 inline mr-1.5 text-mirage-accent" />}
             {hint}
-            {phase === 'scanning' && guide && <SignalMeter guide={guide} />}
           </div>
 
           <div className="flex gap-2">
-            <button onClick={finish} className="btn btn-ghost flex-1 bg-ink-deep/80">
+            <button onClick={exit} className="btn btn-ghost flex-1 bg-ink-deep/80">
               <LogOut className="w-4 h-4" />
               Exit
             </button>
-            {phase === 'placed' && (
+            {phase === 'placed' && subject && (
               <button onClick={openQuestion} className={`btn flex-1 ${isSecurity ? 'btn-alarm' : 'btn-paper'}`}>
                 {isSecurity ? <ShieldCheck className="w-4 h-4" /> : <HelpCircle className="w-4 h-4" />}
                 {isSecurity && !subject.question ? 'Check in' : 'Question'}
@@ -472,12 +410,12 @@ export function ARDiscovery() {
         </div>
       )}
 
-      {/* 4-5. Question / check-in, and result */}
-      {(phase === 'question' || phase === 'success') && (
+      {/* Question / check-in, and result */}
+      {(phase === 'question' || phase === 'success') && subject && (
         <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/70">
           <div
             className={`animate-scale-in paper relative w-full max-w-sm p-5 space-y-4 border-t-[6px] ${
-              isSecurity ? 'border-alarm' : subject.kind === 'object' && arTarget?.rarity === 'rare' ? 'border-loot' : 'border-ink'
+              isSecurity ? 'border-alarm' : subject.target?.rarity === 'rare' ? 'border-loot' : 'border-ink'
             }`}
           >
             {phase === 'success' && success ? (
@@ -490,8 +428,8 @@ export function ARDiscovery() {
                   <div className="text-sm font-bold tracking-[0.1em] text-alarm-dark mt-2">{success.subtitle}</div>
                 </div>
                 <p className="font-type text-[14px] leading-snug text-ink-muted">{success.note}</p>
-                <button onClick={finish} className="btn btn-ink w-full">
-                  <span>Continue</span>
+                <button onClick={backToSearching} className="btn btn-ink w-full">
+                  <span>Keep searching</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -595,41 +533,6 @@ function Viewfinder({ locked }: { locked: boolean }) {
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-/** Big arrow in the middle of the camera view pointing the way to turn. */
-function SearchArrow({ guide }: { guide: ScanGuide }) {
-  const horizontal = Math.abs(guide.turn) >= Math.abs(guide.tilt);
-  const Icon = horizontal ? (guide.turn < 0 ? ArrowLeft : ArrowRight) : guide.tilt > 0 ? ArrowUp : ArrowDown;
-  const label = horizontal
-    ? `Turn ${guide.turn < 0 ? 'left' : 'right'} ${Math.round(Math.abs(guide.turn))}°`
-    : `Tilt ${guide.tilt > 0 ? 'up' : 'down'}`;
-  return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-      <div className="flex flex-col items-center gap-1.5 animate-pulse">
-        <div className="w-16 h-16 bg-ink-deep/70 border-2 border-alarm-bright flex items-center justify-center">
-          <Icon className="w-9 h-9 text-mirage-accent" />
-        </div>
-        <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-white bg-ink-deep/70 px-2 py-0.5">{label}</span>
-      </div>
-    </div>
-  );
-}
-
-/** Five bars that fill up as the phone points closer to the hidden object. */
-function SignalMeter({ guide }: { guide: ScanGuide }) {
-  const bars = Math.round(guide.signal * 5);
-  return (
-    <div className="flex items-end justify-center gap-1 mt-2 h-4">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <span
-          key={i}
-          className={`w-2 transition-colors ${i <= bars ? 'bg-alarm-bright' : 'bg-white/20'}`}
-          style={{ height: `${4 + i * 2.5}px` }}
-        />
-      ))}
     </div>
   );
 }

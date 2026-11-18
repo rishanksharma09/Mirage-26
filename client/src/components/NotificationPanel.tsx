@@ -12,8 +12,7 @@ export function NotificationPanel() {
     dismissNotification,
     clearAllNotifications,
     securityScan,
-    securityNearby,
-    openSecurityScanner,
+    openCamera,
     team,
   } = useGame();
 
@@ -36,7 +35,6 @@ export function NotificationPanel() {
   if (!isNotificationPanelOpen) return null;
 
   const isScanCleared = team?.securityScanCleared || false;
-  const isAtSecurityLocation = !!securityNearby.scan;
 
   const iconMap = {
     security: <ShieldAlert className="w-4 h-4 text-mirage-accent" />,
@@ -118,14 +116,14 @@ export function NotificationPanel() {
                     </div>
 
                     <p className={`font-type text-[13px] leading-snug ${isScanCleared ? 'text-ink-muted' : ''}`}>
-                      Go to {securityScan.designatedLocationName}. Once you are inside the checkpoint area, open the scanner and tap it to
+                      Go to {securityScan.designatedLocationName}, open your camera there and find the security scanner. Tap it to
                       check in.
                     </p>
 
-                    {isAtSecurityLocation && !isScanCleared && (
-                      <button onClick={openSecurityScanner} className="btn btn-ink w-full">
+                    {!isScanCleared && (
+                      <button onClick={openCamera} className="btn btn-ink w-full">
                         <ShieldCheck className="w-4 h-4" />
-                        OPEN SCANNER
+                        OPEN CAMERA
                       </button>
                     )}
 
@@ -147,9 +145,9 @@ export function NotificationPanel() {
                         <CheckCircle2 className="w-4 h-4" />
                         CHECK-IN VERIFIED · PENALTY AVOIDED
                       </div>
-                    ) : !isAtSecurityLocation ? (
-                      <div className="text-[11px]">Move into the checkpoint area to open the scanner.</div>
-                    ) : null}
+                    ) : (
+                      <div className="text-[11px]">The scanner only appears in your camera inside the checkpoint area.</div>
+                    )}
                   </div>
                 </div>
               ) : (

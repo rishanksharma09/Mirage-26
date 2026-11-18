@@ -141,14 +141,11 @@ interface GameContextType {
   openNotificationPanel: () => void;
   closeNotificationPanel: () => void;
 
-  // AR
-  arTarget: HeistTarget | null;
-  openAR: (target: HeistTarget) => void;
-  closeAR: () => void;
-  /** Camera view showing the security scanner (player is inside the scan area). */
-  securityScannerOpen: boolean;
-  openSecurityScanner: () => void;
-  closeSecurityScanner: () => void;
+  // Camera: objects and the security scanner can only be found with it open.
+  // Nearby checks run only while it is open, and nothing is announced outside it.
+  cameraOpen: boolean;
+  openCamera: () => void;
+  closeCamera: () => void;
 }
 
 export interface GameNotification {
@@ -184,7 +181,10 @@ const NO_SCAN: SecurityScanEvent = {
   question: '',
 };
 const PLAYER_KEY = 'mirage_player_v1';
-const { NEARBY_MOVE_METERS, NEARBY_MAX_AGE_MS } = GAME_CONSTANTS.LIVE;
+// Nearby checks while the camera is open: quicker than the old background checks,
+// so an object appears soon after the player reaches it (server allows one per 2 s).
+const CAMERA_CHECK_MS = 5000;
+const CAMERA_CHECK_MOVE_METERS = 5;
 
 function readJson<T>(key: string): T | null {
   try {
@@ -259,8 +259,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [simulateAtSecurityScan, setSimulateAtSecurityScan] = useState(false);
 
   // AR & Panel states
-  const [arTarget, setArTarget] = useState<HeistTarget | null>(null);
-  const [securityScannerOpen, setSecurityScannerOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const cameraOpenRef = useRef(false);
+  cameraOpenRef.current = cameraOpen;
   const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
 
   // ── Notifications ──────────────────────────────────────────────────
@@ -327,8 +328,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setMyEntry(null);
     setSimulatedTarget(null);
     setServerNearby(null);
-    setArTarget(null);
-    setSecurityScannerOpen(false);
+    setCameraOpen(false);
     setIsNotificationPanelOpen(false);
     setGameClock(null);
     setHotZone(null);
@@ -599,12 +599,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const collectedCount = team?.collectedTargetIds.length ?? 0;
 
-  // Ask only when the player has moved NEARBY_MOVE_METERS or NEARBY_MAX_AGE_MS has passed,
-  // and never while the app is in the background. Keeps 2,000 players to a light load.
+  // Only while the camera is open: ask when the player has moved CAMERA_CHECK_MOVE_METERS or
+  // CAMERA_CHECK_MS has passed, and never while the app is in the background.
   const lastCheckRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
   const checkInFlight = useRef(false);
 
   const checkNearby = useCallback((force = false) => {
+    if (!cameraOpenRef.current) return;
     const socket = socketRef.current;
     const { latitude, longitude } = checkPositionRef.current();
     if (!socket?.connected || latitude === null || longitude === null) return;
@@ -616,9 +617,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (
       !force &&
       last &&
-      // 1 s margin so the periodic re-check (every NEARBY_MAX_AGE_MS) is never skipped by timer jitter
-      now - last.at < NEARBY_MAX_AGE_MS - 1000 &&
-      calculateDistanceMeters(last.lat, last.lon, latitude, longitude) < NEARBY_MOVE_METERS
+      // 1 s margin so the periodic re-check (every CAMERA_CHECK_MS) is never skipped by timer jitter
+      now - last.at < CAMERA_CHECK_MS - 1000 &&
+      calculateDistanceMeters(last.lat, last.lon, latitude, longitude) < CAMERA_CHECK_MOVE_METERS
     ) {
       return;
     }
@@ -640,32 +641,40 @@ export function GameProvider({ children }: { children: ReactNode }) {
     checkNearby();
   }, [geo.latitude, geo.longitude, checkNearby]);
 
-  // Re-check immediately after connecting, after a collection, and when the app returns to the foreground
+  // Re-check immediately when the camera opens, after connecting, after a collection,
+  // and when the app returns to the foreground
   useEffect(() => {
-    if (socketConnected) checkNearby(true);
-  }, [socketConnected, collectedCount, checkNearby]);
+    if (socketConnected && cameraOpen) checkNearby(true);
+  }, [socketConnected, cameraOpen, collectedCount, checkNearby]);
+
+  // Camera closed: forget what was nearby, so nothing is shown or hinted outside the camera
+  useEffect(() => {
+    if (cameraOpen) return;
+    lastCheckRef.current = null;
+    setServerNearby(null);
+    setSecurityNearby({ scan: null, distanceMeters: null });
+  }, [cameraOpen]);
 
   useEffect(() => {
+    if (!cameraOpen) return;
     const onVisible = () => document.visibilityState === 'visible' && checkNearby(true);
     document.addEventListener('visibilitychange', onVisible);
     // Also re-ask periodically while standing still
-    const interval = setInterval(() => checkNearby(), NEARBY_MAX_AGE_MS);
+    const interval = setInterval(() => checkNearby(), CAMERA_CHECK_MS);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(interval);
     };
-  }, [checkNearby]);
+  }, [cameraOpen, checkNearby]);
 
   const nearbyTarget =
     simulatedTarget && !team?.collectedTargetIds.includes(simulatedTarget.id) ? simulatedTarget : serverNearby;
 
-  // Play the sound when a new nearby object is discovered (not on every re-check of the same one)
-  const lastNearbyIdRef = useRef<string | null>(null);
+  // The camera is only for the running game: close it when the game isn't running
+  const gameRunning = gameClock?.status === 'running';
   useEffect(() => {
-    const id = nearbyTarget?.id ?? null;
-    if (id && id !== lastNearbyIdRef.current) playNotificationSound();
-    lastNearbyIdRef.current = id;
-  }, [nearbyTarget?.id]);
+    if (!gameRunning) setCameraOpen(false);
+  }, [gameRunning]);
 
   // ── Derived views ──────────────────────────────────────────────────
   const collectedById = new Map<string, HeistTarget>();
@@ -812,14 +821,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [securityNearby.scan, securityScan, addNotification, applyState]);
 
   // ── Panel & AR Controls ─────────────────────────────────────────────
-  const openAR = useCallback((target: HeistTarget) => setArTarget(target), []);
-  const closeAR = useCallback(() => setArTarget(null), []);
-  const openSecurityScanner = useCallback(() => {
-    setArTarget(null);
+  const openCamera = useCallback(() => {
+    if (gameStatusRef.current !== 'running') return;
     setIsNotificationPanelOpen(false);
-    setSecurityScannerOpen(true);
+    setCameraOpen(true);
   }, []);
-  const closeSecurityScanner = useCallback(() => setSecurityScannerOpen(false), []);
+  const closeCamera = useCallback(() => setCameraOpen(false), []);
   const openNotificationPanel = useCallback(() => setIsNotificationPanelOpen(true), []);
   const closeNotificationPanel = useCallback(() => setIsNotificationPanelOpen(false), []);
 
@@ -868,12 +875,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         isNotificationPanelOpen,
         openNotificationPanel,
         closeNotificationPanel,
-        arTarget,
-        openAR,
-        closeAR,
-        securityScannerOpen,
-        openSecurityScanner,
-        closeSecurityScanner,
+        cameraOpen,
+        openCamera,
+        closeCamera,
       }}
     >
       {children}
