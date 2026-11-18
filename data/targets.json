@@ -6,7 +6,7 @@
     "answer": "Echo",
     "latitude": 30.3530065,
     "longitude": 76.3649788,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -23,7 +23,7 @@
     "answer": "Open Air Theatre",
     "latitude": 30.355107,
     "longitude": 76.3633803,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -40,7 +40,7 @@
     "answer": "8",
     "latitude": 30.3554702,
     "longitude": 76.3654865,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -57,7 +57,7 @@
     "answer": "LOOT → TOOL",
     "latitude": 30.3535847,
     "longitude": 76.3633212,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -74,7 +74,7 @@
     "answer": "Photography",
     "latitude": 30.3554899,
     "longitude": 76.3698342,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -91,7 +91,7 @@
     "answer": "Grass",
     "latitude": 30.3560135,
     "longitude": 76.3724057,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -108,7 +108,7 @@
     "answer": "0",
     "latitude": 30.3533146,
     "longitude": 76.3611196,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -125,7 +125,7 @@
     "answer": "Cricket",
     "latitude": 30.3548092,
     "longitude": 76.3681415,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -142,7 +142,7 @@
     "answer": "3",
     "latitude": 30.353372,
     "longitude": 76.3591026,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -159,7 +159,7 @@
     "answer": "CNC Machine",
     "latitude": 30.3551617,
     "longitude": 76.3690992,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -176,7 +176,7 @@
     "answer": "Aravind Adiga",
     "latitude": 30.3575966,
     "longitude": 76.369736,
-    "radiusMeters": 15,
+    "radiusMeters": 30,
     "rarity": "rare",
     "points": 400,
     "model": {
@@ -193,7 +193,7 @@
     "answer": "Goa",
     "latitude": 30.3549806,
     "longitude": 76.3702247,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -210,7 +210,7 @@
     "answer": "A",
     "latitude": 30.3516632,
     "longitude": 76.364487,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -227,7 +227,7 @@
     "answer": "Overfitting",
     "latitude": 30.3575937,
     "longitude": 76.3721171,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -244,7 +244,7 @@
     "answer": "12",
     "latitude": 30.3567227,
     "longitude": 76.3716816,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -261,7 +261,7 @@
     "answer": "Footsteps",
     "latitude": 30.354512,
     "longitude": 76.3672916,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -278,7 +278,7 @@
     "answer": "Sachin Tendulkar",
     "latitude": 30.3533049,
     "longitude": 76.3721812,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -295,7 +295,7 @@
     "answer": "Nirvana",
     "latitude": 30.3574137,
     "longitude": 76.3707629,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -312,7 +312,7 @@
     "answer": "90",
     "latitude": 30.3529197,
     "longitude": 76.3674097,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -329,7 +329,7 @@
     "answer": "Carol",
     "latitude": 30.3569211,
     "longitude": 76.3703606,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -346,7 +346,7 @@
     "answer": "Hydrogen",
     "latitude": 30.3545273,
     "longitude": 76.3592011,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -363,7 +363,7 @@
     "answer": "50",
     "latitude": 30.35318,
     "longitude": 76.3730943,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -380,7 +380,7 @@
     "answer": "Sikh",
     "latitude": 30.3557429,
     "longitude": 76.3635064,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -397,7 +397,7 @@
     "answer": "River",
     "latitude": 30.3554738,
     "longitude": 76.3648085,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -414,7 +414,7 @@
     "answer": "1",
     "latitude": 30.3538855,
     "longitude": 76.368416,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -431,7 +431,7 @@
     "answer": "Barber",
     "latitude": 30.3555322,
     "longitude": 76.3655003,
-    "radiusMeters": 15,
+    "radiusMeters": 30,
     "rarity": "rare",
     "points": 450,
     "model": {
@@ -448,7 +448,7 @@
     "answer": "Mitochondria",
     "latitude": 30.3550875,
     "longitude": 76.3601337,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -465,7 +465,7 @@
     "answer": "1200",
     "latitude": 30.3569499,
     "longitude": 76.3685278,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -482,7 +482,7 @@
     "answer": "Risk hai toh ishq hai",
     "latitude": 30.35305258785167,
     "longitude": 76.36995668914177,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -499,7 +499,7 @@
     "answer": "12",
     "latitude": 30.356934,
     "longitude": 76.3636574,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -516,7 +516,7 @@
     "answer": "Egypt",
     "latitude": 30.3559738,
     "longitude": 76.3683524,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -533,7 +533,7 @@
     "answer": "Bull",
     "latitude": 30.3529893,
     "longitude": 76.36376,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -550,7 +550,7 @@
     "answer": "Yen",
     "latitude": 30.3527692,
     "longitude": 76.3629146,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -567,7 +567,7 @@
     "answer": "10",
     "latitude": 30.3553798,
     "longitude": 76.3709131,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -584,7 +584,7 @@
     "answer": "2",
     "latitude": 30.3526007,
     "longitude": 76.3596813,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -601,7 +601,7 @@
     "answer": "Pediment",
     "latitude": 30.3536529,
     "longitude": 76.3714765,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -618,7 +618,7 @@
     "answer": "Postal Index Number",
     "latitude": 30.3513933,
     "longitude": 76.3598545,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -635,7 +635,7 @@
     "answer": "540",
     "latitude": 30.3564131,
     "longitude": 76.3653564,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -652,7 +652,7 @@
     "answer": "Ethyl Mercaptan",
     "latitude": 30.3526661,
     "longitude": 76.3717126,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -669,7 +669,7 @@
     "answer": "Sen",
     "latitude": 30.3576384,
     "longitude": 76.3678403,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -686,7 +686,7 @@
     "answer": "Liver",
     "latitude": 30.3568491,
     "longitude": 76.3598919,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -703,7 +703,7 @@
     "answer": "Incorrectly",
     "latitude": 30.3537018,
     "longitude": 76.3667993,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -720,7 +720,7 @@
     "answer": "New Delhi",
     "latitude": 30.3550979,
     "longitude": 76.3590532,
-    "radiusMeters": 15,
+    "radiusMeters": 30,
     "rarity": "rare",
     "points": 500,
     "model": {
@@ -737,7 +737,7 @@
     "answer": "Coffin",
     "latitude": 30.352849,
     "longitude": 76.3690341,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -754,7 +754,7 @@
     "answer": "2",
     "latitude": 30.35236712134574,
     "longitude": 76.37073318442505,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -771,7 +771,7 @@
     "answer": "E",
     "latitude": 30.3520807,
     "longitude": 76.3688044,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -788,7 +788,7 @@
     "answer": "50",
     "latitude": 30.3564003,
     "longitude": 76.3590777,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "uncommon",
     "points": 175,
     "model": {
@@ -805,7 +805,7 @@
     "answer": "6",
     "latitude": 30.3571516,
     "longitude": 76.3664286,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {
@@ -822,7 +822,7 @@
     "answer": "LIBRARY",
     "latitude": 30.3529197,
     "longitude": 76.3674097,
-    "radiusMeters": 20,
+    "radiusMeters": 30,
     "rarity": "common",
     "points": 100,
     "model": {

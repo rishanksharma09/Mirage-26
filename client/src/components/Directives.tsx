@@ -16,7 +16,7 @@ export function Directives() {
     },
     {
       title: 'Search with your camera.',
-      text: 'Objects can only be found through the camera. Work out where a clue points, go there and tap OPEN CAMERA on the Brief page. Nothing warns you: if you are in the right spot, the object appears in your camera. Keep location on.',
+      text: 'Objects can only be found through the camera. Work out where a clue points, go there and tap OPEN CAMERA on the Brief page. Nothing warns you outside the camera: if you are in the right spot, an arrow appears. Turn where it points and the object materialises. Keep location on.',
     },
     {
       title: 'Crack the question.',

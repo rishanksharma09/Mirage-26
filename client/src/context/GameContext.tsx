@@ -33,6 +33,7 @@ import {
 import { connectSocket, GameSocket } from '../services/socket';
 import { useGeolocation, GeoPosition, calculateDistanceMeters } from '../utils/useGeolocation';
 import { playNotificationSound } from '../utils/notificationSound';
+import { primeOrientationPermission } from '../components/ar/cameraScene';
 
 // ── Collection history item ──────────────────────────────────────────
 export interface CollectionRecord {
@@ -833,6 +834,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // ── Panel & AR Controls ─────────────────────────────────────────────
   const openCamera = useCallback(() => {
     if (gameStatusRef.current !== 'running') return;
+    // Called from the OPEN CAMERA tap: iPhone only shows the motion-sensor prompt inside a tap
+    primeOrientationPermission();
     setIsNotificationPanelOpen(false);
     setCameraOpen(true);
   }, []);

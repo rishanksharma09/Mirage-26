@@ -1,10 +1,24 @@
 import React, { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, X, AlertCircle, HelpCircle, ChevronRight, Camera, Scan, LogOut, ShieldCheck } from 'lucide-react';
+import {
+  Crosshair,
+  X,
+  AlertCircle,
+  HelpCircle,
+  ChevronRight,
+  Camera,
+  Scan,
+  LogOut,
+  ShieldCheck,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+} from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import type { HeistTarget } from '@mirage/shared';
 import { RarityBadge } from './ui/shared';
 import { PermissionHowTo } from './PermissionGate';
-import { startCameraScene, CameraScene } from './ar/cameraScene';
+import { startCameraScene, primeOrientationPermission, CameraScene, ScanGuide } from './ar/cameraScene';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
 
 /**
@@ -18,7 +32,8 @@ import { calculateDistanceMeters } from '../utils/useGeolocation';
  *
  * The scanner takes priority over an object when both are in range (missing it costs points).
  */
-type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'placed' | 'question' | 'success';
+// locating: something is in range but hidden around the player; the arrow guides them to it
+type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'locating' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
 const GHOST_CLICK_MS = 600;
@@ -108,6 +123,8 @@ export function ARDiscovery() {
   const [submitting, setSubmitting] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
+  // Arrow + signal guidance while the object is hidden around the player
+  const [guide, setGuide] = useState<ScanGuide | null>(null);
 
   const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
@@ -170,6 +187,11 @@ export function ARDiscovery() {
         video: videoRef.current,
         onModelTapped: () => openQuestionRef.current(),
         isTapBlocked,
+        // The scene reports when the hidden object materialises
+        onPhase: (p) => {
+          if (p === 'placed') setPhase((cur) => (cur === 'locating' ? 'placed' : cur));
+        },
+        onGuide: setGuide,
         onDebug: logDebug,
       });
       setPhase('searching');
@@ -191,11 +213,11 @@ export function ARDiscovery() {
   // Always release the camera when this unmounts (logout etc.)
   useEffect(() => () => stopCamera(), [stopCamera]);
 
-  // ── Something came into range while searching: materialise it ───────
+  // ── Something came into range while searching: hide it around the player ───────
   useEffect(() => {
     if (phase !== 'searching' || subject || !candidate || !cameraRef.current) return;
     setSubject(candidate);
-    setPhase('placed');
+    setPhase('locating');
     logDebug(`${candidate.name} in range, loading ${candidate.modelPath ?? '(fallback model)'}`);
     cameraRef.current.show(candidate.modelPath, candidate.modelScale).catch((err) => logDebug(`show failed: ${err}`));
   }, [phase, subject, candidate, logDebug]);
@@ -316,6 +338,12 @@ export function ARDiscovery() {
       ? 'Starting camera…'
       : phase === 'searching'
       ? searchStatus
+      : phase === 'locating'
+      ? guide
+        ? guide.signal > 0.8
+          ? 'Signal locked. Hold steady…'
+          : 'Look around: follow the arrow to the signal'
+        : 'Signal detected…'
       : phase === 'placed' && subject
       ? isSecurity
         ? subject.question
@@ -359,6 +387,9 @@ export function ARDiscovery() {
 
       {/* Viewfinder corners */}
       {cameraRunning && phase !== 'success' && <Viewfinder locked={phase === 'placed' || phase === 'question'} />}
+
+      {/* Arrow towards the hidden object */}
+      {phase === 'locating' && guide && guide.signal <= 0.8 && <SearchArrow guide={guide} />}
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 z-20 bg-ink-deep/90 border-b border-mirage-border">
@@ -420,7 +451,13 @@ export function ARDiscovery() {
               <button onClick={exit} className="btn flex-1 border border-ink text-ink">
                 Close
               </button>
-              <button onClick={() => void start()} className="btn btn-ink flex-1">
+              <button
+                onClick={() => {
+                  primeOrientationPermission(); // iPhone: motion prompt only works inside a tap
+                  void start();
+                }}
+                className="btn btn-ink flex-1"
+              >
                 <Camera className="w-4 h-4" />
                 Try again
               </button>
@@ -439,6 +476,7 @@ export function ARDiscovery() {
             {phase !== 'placed' && <Scan className="w-4 h-4 inline mr-1.5 text-mirage-accent animate-pulse" />}
             {phase === 'placed' && <Crosshair className="w-4 h-4 inline mr-1.5 text-mirage-accent" />}
             {hint}
+            {phase === 'locating' && guide && <SignalMeter guide={guide} />}
           </div>
 
           <div className="flex gap-2">
@@ -557,6 +595,41 @@ export function ARDiscovery() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Big arrow in the middle of the camera view pointing the way to turn. */
+function SearchArrow({ guide }: { guide: ScanGuide }) {
+  const horizontal = Math.abs(guide.turn) >= Math.abs(guide.tilt);
+  const Icon = horizontal ? (guide.turn < 0 ? ArrowLeft : ArrowRight) : guide.tilt > 0 ? ArrowUp : ArrowDown;
+  const label = horizontal
+    ? `Turn ${guide.turn < 0 ? 'left' : 'right'} ${Math.round(Math.abs(guide.turn))}°`
+    : `Tilt ${guide.tilt > 0 ? 'up' : 'down'}`;
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+      <div className="flex flex-col items-center gap-1.5 animate-pulse">
+        <div className="w-16 h-16 bg-ink-deep/70 border-2 border-alarm-bright flex items-center justify-center">
+          <Icon className="w-9 h-9 text-mirage-accent" />
+        </div>
+        <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-white bg-ink-deep/70 px-2 py-0.5">{label}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Five bars that fill up as the phone points closer to the hidden object. */
+function SignalMeter({ guide }: { guide: ScanGuide }) {
+  const bars = Math.round(guide.signal * 5);
+  return (
+    <div className="flex items-end justify-center gap-1 mt-2 h-4">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span
+          key={i}
+          className={`w-2 transition-colors ${i <= bars ? 'bg-alarm-bright' : 'bg-white/20'}`}
+          style={{ height: `${4 + i * 2.5}px` }}
+        />
+      ))}
     </div>
   );
 }
