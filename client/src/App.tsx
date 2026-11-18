@@ -183,9 +183,10 @@ function MainAppShell() {
 
   // --- 2. MAIN FIVE-TAB APP EXPERIENCE ---
   return (
-    <div className="min-h-screen bg-mirage-bg text-mirage-text flex flex-col justify-between max-w-md mx-auto relative select-none">
-      {/* Main Page Body (Scrollable, padded for bottom bar) */}
-      <main className="flex-1 overflow-y-auto px-4 pt-3 pb-24">
+    // Fixed to the visible screen height: only <main> scrolls, so the page itself never bounces
+    // on a pull-down (which used to push the header off-screen and lift the bottom bar).
+    <div className="fixed inset-0 h-[100dvh] bg-mirage-bg text-mirage-text flex flex-col max-w-md mx-auto select-none">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-6">
         {activeTab === 'home' && <HomePage />}
         {activeTab === 'clues' && <CluesPage />}
         {activeTab === 'inventory' && <InventoryPage />}
@@ -206,7 +207,7 @@ function MainAppShell() {
       {/* Five main tabs (bottom bar) */}
       <nav
         aria-label="Main"
-        className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-40 bg-ink-deep border-t border-mirage-border grid grid-cols-6 pb-safe"
+        className="shrink-0 z-40 bg-ink-deep border-t border-mirage-border grid grid-cols-6 pb-safe"
       >
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
