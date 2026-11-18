@@ -271,7 +271,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       timestamp: Date.now(),
     };
     setNotifications((prev) => [notif, ...prev]);
-    playNotificationSound();
+    // Sound only for power-ups and security scans; everything else is silent
+    if (n.type === 'powerup' || n.type === 'security') playNotificationSound();
 
     if (n.duration) {
       setTimeout(() => {
@@ -657,6 +658,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const nearbyTarget =
     simulatedTarget && !team?.collectedTargetIds.includes(simulatedTarget.id) ? simulatedTarget : serverNearby;
+
+  // Play the sound when a new nearby object is discovered (not on every re-check of the same one)
+  const lastNearbyIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = nearbyTarget?.id ?? null;
+    if (id && id !== lastNearbyIdRef.current) playNotificationSound();
+    lastNearbyIdRef.current = id;
+  }, [nearbyTarget?.id]);
 
   // ── Derived views ──────────────────────────────────────────────────
   const collectedById = new Map<string, HeistTarget>();
