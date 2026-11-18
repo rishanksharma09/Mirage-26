@@ -391,6 +391,17 @@ export function HomePage() {
           )}
         </AnimatePresence>
 
+        {/* Placeholder while no object is in range */}
+        {!nearbyTarget && gameStatus === 'running' && (
+          <div className="border border-dashed border-mirage-borderLight px-4 py-6 flex flex-col items-center text-center gap-2">
+            <Navigation className="w-5 h-5 text-mirage-textMuted animate-pulse" />
+            <div className="text-[10px] font-bold tracking-[0.2em] text-mirage-textMuted">NO SIGNAL YET</div>
+            <p className="font-type text-[13px] leading-snug text-mirage-textMuted">
+              When you get close to an object, it will show up here. Follow your clues to find one.
+            </p>
+          </div>
+        )}
+
         {/* 5. GPS status & test-mode toggle */}
         <div className="pt-3 border-t border-dashed border-mirage-border flex items-center justify-between gap-2 text-[10px] text-mirage-textMuted">
           <div className="flex items-center gap-1.5">
