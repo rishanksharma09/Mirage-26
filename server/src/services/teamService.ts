@@ -19,6 +19,7 @@ import {
 import { pool, query } from '../db/postgres.js';
 import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
+import { inRangeForAnswer, wasRecentlySighted, SIGHTING_GRACE_METERS } from './sightings.js';
 import { setCollected } from './collectedCache.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
 import { getGameClock } from './gameClock.js';
@@ -397,28 +398,29 @@ class TeamService {
       };
     }
 
-    // 1. GPS quality: a very rough fix could place the player anywhere
+    // 1. GPS quality: a very rough fix could place the player anywhere. Skipped when the
+    //    team's camera was just shown this object (it already proved they were in range).
+    const sightedRecently = await wasRecentlySighted(teamId, targetId);
     const maxAccuracy = GAME_CONSTANTS.GEOFENCE.MAX_ALLOWABLE_ACCURACY_METERS;
-    if (typeof accuracyMeters === 'number' && accuracyMeters > maxAccuracy) {
+    if (!sightedRecently && typeof accuracyMeters === 'number' && accuracyMeters > maxAccuracy) {
       return {
         success: false,
         message: `GPS signal too weak (±${Math.round(accuracyMeters)}m). Move into the open and try again.`,
       };
     }
 
-    // 2. Check Geofence
-    const { inside, distanceMeters } = isWithinGeofence(
-      userLat,
-      userLon,
-      target.latitude,
-      target.longitude,
-      target.radiusMeters
-    );
-
-    if (!inside) {
+    // 2. Check Geofence: inside the radius, or a little outside it if the camera just showed
+    //    the object (GPS drift while the player turned around and typed the answer)
+    const { distanceMeters } = isWithinGeofence(userLat, userLon, target.latitude, target.longitude, target.radiusMeters);
+    const range = await inRangeForAnswer(teamId, targetId, distanceMeters, target.radiusMeters);
+    if (!range.ok) {
       return {
         success: false,
-        message: `Out of range. You are ${distanceMeters}m from the object (required within ${target.radiusMeters}m).`,
+        message: range.sighted
+          ? `You moved too far from the object (${distanceMeters}m). Walk back within ${
+              target.radiusMeters + SIGHTING_GRACE_METERS
+            }m and answer again.`
+          : `Out of range. You are ${distanceMeters}m from the object (required within ${target.radiusMeters}m).`,
       };
     }
 

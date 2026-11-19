@@ -7,6 +7,7 @@ import {
 } from '@mirage/shared';
 import { redis, isRedisReady, REDIS_KEYS } from '../db/redis.js';
 import { isWithinGeofence } from '../utils/geo.js';
+import { inRangeForAnswer } from './sightings.js';
 import { teamService } from './teamService.js';
 import { markLeaderboardDirty } from './leaderboard.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
@@ -168,8 +169,10 @@ export async function answerSecurityScan(
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
     return { success: false, message: 'Waiting for GPS. Make sure location access is allowed.' };
   }
-  const { inside, distanceMeters } = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
-  if (!inside) return { success: false, message: `Out of range. You are ${distanceMeters}m from the security location.` };
+  const { distanceMeters } = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
+  // A little outside the area is fine if the camera just showed this team the scanner (GPS drift)
+  const range = await inRangeForAnswer(teamId, `security:${scan.id}`, distanceMeters, scan.radiusMeters);
+  if (!range.ok) return { success: false, message: `Out of range. You are ${distanceMeters}m from the security location.` };
 
   // Scans without a question are a presence check: being inside the area (verified above)
   // and tapping the scanner is enough. Scans with a question also need the right answer.

@@ -11,8 +11,10 @@ import {
   ShieldCheck,
   Radar,
   ScrollText,
+  Zap,
+  Siren,
 } from 'lucide-react';
-import { useGame } from '../context/GameContext';
+import { useGame, GameNotification } from '../context/GameContext';
 import type { HeistTarget } from '@mirage/shared';
 import { RarityBadge } from './ui/shared';
 import { PermissionHowTo } from './PermissionGate';
@@ -34,6 +36,8 @@ import { calculateDistanceMeters } from '../utils/useGeolocation';
 type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'locating' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
+/** How long a power-up / security alert stays on the camera screen. */
+const CAMERA_ALERT_MS = 10_000;
 const GHOST_CLICK_MS = 600;
 const SCANNER_MODEL = '/models/security_scanner.glb';
 /** The scanner is shown bigger than regular objects (1 = normal object size, ~0.55 m). */
@@ -91,6 +95,7 @@ export function ARDiscovery() {
     socketConnected,
     lastNearbyCheck,
     devTargets,
+    notifications,
   } = useGame();
 
   // ── What is in range right now ─────────────────────────────────────
@@ -268,7 +273,7 @@ export function ARDiscovery() {
           title: 'PRACTICE COMPLETE',
           subtitle: 'NO POINTS · THIS WAS ONLY A TEST',
           note:
-            'In the heist it works the same way: go where a clue points, open the camera, look around when it says "Something is nearby", tap the object and answer its question.',
+            'In the heist it works the same way: keep the camera open as you walk around campus, look around when it says "Something is nearby", tap the object and answer its question.',
         });
       } else if (current.kind === 'object' && current.target) {
         const result = await collectTarget(current.target.id, answer);
@@ -352,6 +357,61 @@ export function ARDiscovery() {
           .sort((a, b) => a.distance - b.distance)[0] ?? null
       : null;
 
+  // Keep the screen awake while the camera is open: players walk around with it, and an
+  // auto-lock would stop the camera. Re-acquired when the page becomes visible again.
+  useEffect(() => {
+    if (!cameraOpen) return;
+    const wakeLock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> } })
+      .wakeLock;
+    if (!wakeLock) return;
+    let sentinel: { release(): Promise<void> } | null = null;
+    let cancelled = false;
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return;
+      wakeLock
+        .request('screen')
+        .then((s) => {
+          if (cancelled) void s.release().catch(() => {});
+          else sentinel = s;
+        })
+        .catch(() => {}); // unsupported or refused: the phone's normal auto-lock applies
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', acquire);
+      void sentinel?.release().catch(() => {});
+    };
+  }, [cameraOpen]);
+
+  // ── Power-up / security alerts while the camera is open ─────────────
+  // The notification list lives behind the camera, so new power-up and security alerts are
+  // repeated here for 10 s (the sound is played when the notification is added).
+  const [cameraAlert, setCameraAlert] = useState<GameNotification | null>(null);
+  const seenAlertIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!cameraOpen) {
+      seenAlertIdsRef.current = null;
+      setCameraAlert(null);
+      return;
+    }
+    // Opening the camera: anything already in the list is old news
+    if (!seenAlertIdsRef.current) {
+      seenAlertIdsRef.current = new Set(notifications.map((n) => n.id));
+      return;
+    }
+    const seen = seenAlertIdsRef.current;
+    const fresh = notifications.find((n) => !seen.has(n.id) && (n.type === 'powerup' || n.type === 'security'));
+    notifications.forEach((n) => seen.add(n.id));
+    if (fresh) setCameraAlert(fresh);
+  }, [cameraOpen, notifications]);
+  useEffect(() => {
+    if (!cameraAlert) return;
+    const timer = setTimeout(() => setCameraAlert(null), CAMERA_ALERT_MS);
+    return () => clearTimeout(timer);
+  }, [cameraAlert]);
+
   if (!cameraOpen) return null;
 
   const isSecurity = subject?.kind === 'security';
@@ -367,7 +427,7 @@ export function ARDiscovery() {
     ? 'Offline · reconnecting…'
     : (geo.accuracy ?? 0) > 40
     ? 'Weak GPS · move into the open'
-    : 'Scanning…';
+    : 'Scanning · keep the camera open as you walk';
   const hint =
     phase === 'starting'
       ? 'Starting camera…'
@@ -422,7 +482,7 @@ export function ARDiscovery() {
       {cameraRunning && phase !== 'success' && <Viewfinder locked={phase === 'placed' || phase === 'question'} />}
 
       {/* Something is in range but hidden around the player: no direction given, just the alert */}
-      {phase === 'locating' && <NearbyAlert />}
+      {phase === 'locating' && <NearbyAlert lowered={!!cameraAlert} />}
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 z-20 bg-ink-deep/90 border-b border-mirage-border">
@@ -456,6 +516,9 @@ export function ARDiscovery() {
           </div>
         </div>
       </div>
+
+      {/* New power-up / security scan: shown over the camera for 10 s, tap to dismiss */}
+      {cameraAlert && <CameraAlert alert={cameraAlert} onDismiss={() => setCameraAlert(null)} />}
 
       {/* Camera blocked or unavailable */}
       {(phase === 'blocked' || phase === 'error') && (
@@ -655,10 +718,11 @@ export function ARDiscovery() {
 }
 
 /** Pulsing "something is nearby" alert in the middle of the camera view (no direction). */
-function NearbyAlert() {
+function NearbyAlert({ lowered }: { lowered: boolean }) {
   return (
-    // Upper part of the screen, so the centre stays clear for the glow and the object itself
-    <div className="absolute top-28 left-0 right-0 z-10 flex justify-center pointer-events-none">
+    // Upper part of the screen, so the centre stays clear for the glow and the object itself.
+    // Moves down while a power-up / security alert sits under the top bar.
+    <div className={`absolute ${lowered ? 'top-56' : 'top-28'} left-0 right-0 z-10 flex justify-center pointer-events-none`}>
       <div className="flex flex-col items-center gap-2 animate-pulse">
         <div className="w-16 h-16 bg-ink-deep/70 border-2 border-alarm-bright flex items-center justify-center">
           <Radar className="w-9 h-9 text-mirage-accent" />
@@ -668,6 +732,29 @@ function NearbyAlert() {
         </span>
       </div>
     </div>
+  );
+}
+
+/** Power-up or security scan announcement over the camera view. */
+function CameraAlert({ alert, onDismiss }: { alert: GameNotification; onDismiss: () => void }) {
+  const security = alert.type === 'security';
+  const Icon = security ? Siren : Zap;
+  return (
+    <button
+      type="button"
+      onClick={onDismiss}
+      role="alert"
+      className={`absolute top-[76px] left-3 right-3 z-30 text-left flex items-start gap-3 p-3 border-2 shadow-lg animate-scale-in ${
+        security ? 'bg-alarm border-alarm-bright text-[#FFF6EC]' : 'bg-ink-deep/95 border-hot text-mirage-text'
+      }`}
+    >
+      <Icon className={`w-6 h-6 shrink-0 mt-0.5 ${security ? 'text-[#FFF6EC] animate-pulse' : 'text-hot'}`} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12px] font-bold tracking-[0.15em] uppercase">{alert.title}</span>
+        <span className="block text-[11px] leading-snug mt-0.5 opacity-90">{alert.message}</span>
+      </span>
+      <X className="w-4 h-4 shrink-0 opacity-70" />
+    </button>
   );
 }
 

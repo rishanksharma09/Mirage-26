@@ -47,8 +47,8 @@ function ActiveClueCard({ clue, index }: { clue: ClueView; index: number }) {
         </span>
       </div>
       <div className="text-[11px] text-ink-muted">
-        <strong className="text-ink">Next step:</strong> work out the place, go there, then tap OPEN CAMERA on the Brief page and look
-        around.
+        <strong className="text-ink">Next step:</strong> work out the place and head there with your camera open (OPEN CAMERA on the Brief
+        page). Keep it open on the way: you can find other objects by chance.
       </div>
     </article>
   );

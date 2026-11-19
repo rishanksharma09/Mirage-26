@@ -239,15 +239,15 @@ export function HomePage() {
           {gameStatus !== 'ended' && (
             <>
               <p className="text-[11px] leading-snug text-mirage-textSecondary text-center">
-                <strong className="text-mirage-text">Objects only appear while your camera is open.</strong> The app never
-                alerts you outside it.
+                <strong className="text-mirage-text">Keep your camera open while you move around campus.</strong> Objects only
+                appear in the camera, and you can stumble on one anywhere, even without a clue.
               </p>
               {/* How to find an object, in three steps */}
               <ol className="grid grid-cols-3 border border-mirage-border text-[10px] leading-snug text-mirage-textMuted">
                 {[
-                  ['01', 'Read a clue', 'in the Clues tab'],
-                  ['02', 'Go there', 'where the clue points'],
-                  ['03', 'Open camera', 'and look around'],
+                  ['01', 'Open camera', 'and keep it open'],
+                  ['02', 'Walk around', 'follow a clue or explore'],
+                  ['03', 'Look around', 'when something is nearby'],
                 ].map(([n, title, sub], i) => (
                   <li key={n} className={`p-2 ${i < 2 ? 'border-r border-mirage-border' : ''}`}>
                     <div className="font-display text-base leading-none text-mirage-accent">{n}</div>

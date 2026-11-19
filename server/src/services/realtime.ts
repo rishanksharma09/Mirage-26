@@ -13,6 +13,7 @@ import {
 import { verifySession, SessionClaims } from './authService.js';
 import { teamService } from './teamService.js';
 import { findNearby } from './nearby.js';
+import { recordSighting } from './sightings.js';
 import { startLeaderboardBroadcaster, getLeaderboardFor } from './leaderboard.js';
 import { createRedisConnection } from '../db/redis.js';
 import { getGameClock, onGameClockChanged } from './gameClock.js';
@@ -92,9 +93,12 @@ export function initRealtime(server: http.Server, clientOrigin: string | string[
         const result = await findNearby(teamId, lat, lon);
         socket.data.lastNearby = result;
         ack(result);
+        // The camera will show this object: remember it so a small GPS drift while answering is forgiven
+        if (result.target) void recordSighting(teamId, result.target.id);
 
         const securityResult: SecurityNearbyResult = await findNearbySecurityScan(lat, lon);
         socket.emit('security:nearby', securityResult);
+        if (securityResult.scan) void recordSighting(teamId, `security:${securityResult.scan.id}`);
       } catch {
         ack(socket.data.lastNearby ?? EMPTY_NEARBY);
       }
