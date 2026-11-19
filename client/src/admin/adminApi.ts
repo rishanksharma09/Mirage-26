@@ -172,3 +172,41 @@ export async function endHotZone(): Promise<void> {
 export async function resetAllProgress(): Promise<{ teamsReset: number }> {
   return adminFetch('/reset-progress', { method: 'POST', body: JSON.stringify({ confirm: 'RESET' }) });
 }
+
+// ── Registered teams (who may sign in) ─────────────────────────────────
+export interface RegisteredTeam {
+  teamId: string;
+  name: string;
+  code: string;
+  members: { email: string; isLeader: boolean }[];
+  inGame: boolean;
+  score: number | null;
+}
+
+export interface SaveTeamInput {
+  name: string;
+  code?: string;
+  /** First email is the team leader. */
+  emails: string[];
+}
+
+export async function fetchRegisteredTeams(): Promise<RegisteredTeam[]> {
+  return (await adminFetch<{ teams: RegisteredTeam[] }>('/registrations')).teams;
+}
+
+export async function addRegisteredTeam(input: SaveTeamInput): Promise<RegisteredTeam> {
+  return (await adminFetch<{ team: RegisteredTeam }>('/registrations', { method: 'POST', body: JSON.stringify(input) })).team;
+}
+
+export async function updateRegisteredTeam(teamId: string, input: SaveTeamInput): Promise<RegisteredTeam> {
+  return (
+    await adminFetch<{ team: RegisteredTeam }>(`/registrations/${encodeURIComponent(teamId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    })
+  ).team;
+}
+
+export async function removeRegisteredTeam(teamId: string): Promise<void> {
+  await adminFetch(`/registrations/${encodeURIComponent(teamId)}`, { method: 'DELETE' });
+}

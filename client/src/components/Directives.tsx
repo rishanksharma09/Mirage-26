@@ -16,11 +16,11 @@ export function Directives() {
     },
     {
       title: 'Search with your camera.',
-      text: 'Objects can only be found through the camera. Work out where a clue points, go there and tap OPEN CAMERA on the Brief page. Nothing warns you outside the camera: if you are in the right spot, an arrow appears. Turn where it points and the object materialises. Keep location on.',
+      text: 'Objects can only be found through the camera. Work out where a clue points, go there and tap OPEN CAMERA on the Brief page. Nothing warns you outside the camera: if you are in the right spot, the camera shows "Something is nearby". Look around slowly until the object materialises. Nothing yet? GPS can be off by a few metres: stand still in the open for 10–15 seconds. Keep location on.',
     },
     {
       title: 'Crack the question.',
-      text: 'Tap the object in the camera to see its question. A correct answer banks the points and unlocks a new clue. Too many wrong guesses lock you out for a minute.',
+      text: 'Tap the object in the camera to see its question. A correct answer banks the points and shows your next clue right away; it is also saved in the Clues tab. Too many wrong guesses lock you out for a minute.',
     },
     {
       title: 'Bonus finds & rare loot.',

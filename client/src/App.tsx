@@ -12,6 +12,8 @@ import { PermissionGate } from './components/PermissionGate';
 import { PullToRefresh } from './components/PullToRefresh';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { fetchAuthConfig, AuthConfig } from './services/api';
+import { REGISTER_URL } from './config';
+import { Camera, CalendarClock, ExternalLink } from 'lucide-react';
 
 type Tab = 'home' | 'clues' | 'inventory' | 'leaderboard' | 'team' | 'howto';
 
@@ -25,7 +27,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 function LoginScreen() {
-  const { signInWithGoogle, signInDev } = useGame();
+  const { signInWithGoogle, signInDev, openPracticeCamera } = useGame();
 
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [configError, setConfigError] = useState(false);
@@ -64,6 +66,8 @@ function LoginScreen() {
 
   return (
     <div className="min-h-screen bg-mirage-bg text-mirage-text flex flex-col justify-center items-center px-4 py-8 select-none">
+      {/* Practice camera (Test the game): works without signing in */}
+      <ARDiscovery />
       <div className="w-full max-w-sm space-y-6">
         {/* Wordmark */}
         <div className="text-center">
@@ -71,17 +75,46 @@ function LoginScreen() {
           <div className="label mt-1">THE HEIST · CASE 26</div>
         </div>
 
-        {/* Crew ID card */}
+        {/* 1. Game day notice + registration */}
         <div className="paper relative p-5 pt-6 space-y-4 -rotate-1">
           <span className="tape" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-alarm" />
+            <span className="label">GAME DAY ACCESS</span>
+          </div>
+          <h1 className="font-display text-3xl leading-none uppercase">Login opens on game day</h1>
+          <p className="font-type text-[13px] leading-snug text-ink-muted">
+            You will be able to log in on the day of the game, with the Google account you registered with. Your
+            crew is found automatically.
+          </p>
+          <p className="font-type text-[13px] leading-snug text-ink-muted">Not registered yet? Register your crew on the MIRAGE website.</p>
+          {REGISTER_URL && (
+            <a href={REGISTER_URL} target="_blank" rel="noopener noreferrer" className="btn btn-ink w-full">
+              <span>REGISTER</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
+        </div>
+
+        {/* 2. Try the AR camera without an account */}
+        <div className="bg-mirage-surface border border-mirage-border p-5 space-y-3">
+          <span className="label !text-mirage-accent font-bold">TEST THE GAME</span>
+          <p className="text-[12px] leading-relaxed text-mirage-textSecondary">
+            See how it works right now. A GTA VI disc hides around you: open the camera, look around slowly until it
+            appears, tap it and answer its question. No login needed.
+          </p>
+          <button onClick={openPracticeCamera} className="btn btn-alarm w-full">
+            <Camera className="w-4 h-4" />
+            <span>TEST THE GAME</span>
+          </button>
+        </div>
+
+        {/* 3. Sign-in (always available, so organisers can test any time) */}
+        <div className="bg-mirage-surface border border-mirage-border p-5 space-y-3">
           <div className="flex items-center justify-between">
             <span className="label">CREW CHECK-IN</span>
-            <span className="text-[10px] font-bold tracking-[0.2em] text-alarm">RESTRICTED</span>
+            <span className="text-[10px] font-bold tracking-[0.2em] text-alarm">GAME DAY</span>
           </div>
-          <h1 className="font-display text-3xl leading-none uppercase">Verify identity</h1>
-          <p className="font-type text-[13px] leading-snug text-ink-muted">
-            Sign in with the Google account you registered with. Your crew is found automatically.
-          </p>
 
           <div className="bg-ink p-2">
             {config?.googleClientId ? (
@@ -104,13 +137,13 @@ function LoginScreen() {
           </div>
 
           {signingIn && (
-            <div className="text-[11px] font-bold tracking-[0.2em] uppercase text-ink text-center animate-pulse">
+            <div className="text-[11px] font-bold tracking-[0.2em] uppercase text-mirage-text text-center animate-pulse">
               Locating your crew…
             </div>
           )}
 
           {loginError && (
-            <div className="p-2.5 border-2 border-alarm text-alarm-dark text-[11px] font-bold">
+            <div className="p-2.5 border-2 border-alarm text-alarm text-[11px] font-bold">
               {loginError}
             </div>
           )}

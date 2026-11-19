@@ -9,3 +9,6 @@
 export const SERVER_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '');
 
 export const API_BASE = `${SERVER_URL}/api`;
+
+/** Registration page on the marketing portal, linked from the landing screen (VITE_REGISTER_URL). */
+export const REGISTER_URL = (import.meta.env.VITE_REGISTER_URL ?? '').trim() || 'https://www.saturnalia.in/events/technical';

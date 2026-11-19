@@ -24,7 +24,7 @@ function ClueOrigin({ clue }: { clue: ClueView }) {
 
 /**
  * An active clue shows only the location hint. The place's name and the object's
- * question stay hidden: the question appears when the team finds the object in AR.
+ * question stay hidden: the question appears when the team finds the object with the camera.
  */
 function ActiveClueCard({ clue, index }: { clue: ClueView; index: number }) {
   const { hint } = clue;
@@ -46,7 +46,10 @@ function ActiveClueCard({ clue, index }: { clue: ClueView; index: number }) {
           Target: <strong className="font-bold text-ink">{hint.modelName}</strong>
         </span>
       </div>
-      <div className="text-[10px] text-ink-muted">Find the place, then open the object in AR to get its question.</div>
+      <div className="text-[11px] text-ink-muted">
+        <strong className="text-ink">Next step:</strong> work out the place, go there, then tap OPEN CAMERA on the Brief page and look
+        around.
+      </div>
     </article>
   );
 }
@@ -103,8 +106,8 @@ export function CluesPage() {
 
         {activeClues.length >= MAX_ACTIVE_CLUES && (
           <div className="border-l-4 border-hot bg-mirage-surface px-3 py-2.5 text-[11px] text-mirage-textSecondary leading-relaxed">
-            <strong className="text-hot">SLOTS FULL.</strong> Objects you find still earn points, but new leads unlock only after you
-            solve one of these.
+            <strong className="text-hot">ALL 3 CLUE SLOTS FULL.</strong> Any object you find still earns points, but you get a new clue
+            only after solving one of these.
           </div>
         )}
 
@@ -125,7 +128,7 @@ export function CluesPage() {
                   key={`slot-${i}`}
                   className="border border-dashed border-mirage-borderLight min-h-[64px] flex items-center justify-center text-center px-4 text-[10px] tracking-[0.2em] text-mirage-textMuted"
                 >
-                  SLOT OPEN · SECURE ANY TARGET TO DRAW A NEW LEAD
+                  EMPTY SLOT · COLLECT ANY OBJECT TO GET A NEW CLUE
                 </div>
               ))}
           </div>
@@ -139,7 +142,7 @@ export function CluesPage() {
           <EmptyState
             icon={<Sparkles className="w-7 h-7" />}
             title="No active leads"
-            description="Keep exploring campus. Any object you find still counts."
+            description="Keep exploring with your camera open. Any object you find still counts and can give you a new clue."
           />
         )}
 
@@ -152,7 +155,7 @@ export function CluesPage() {
           {collected.length === 0 ? (
             <div className="border border-dashed border-mirage-borderLight p-6 text-center">
               <div className="font-display text-lg uppercase text-mirage-textSecondary">Nothing solved yet</div>
-              <p className="font-type text-[13px] text-mirage-textMuted mt-1">Find a lead's object in AR and it will be filed here.</p>
+              <p className="font-type text-[13px] text-mirage-textMuted mt-1">Collect a clue's object with the camera and it will be filed here.</p>
             </div>
           ) : (
             <div className="space-y-2.5">

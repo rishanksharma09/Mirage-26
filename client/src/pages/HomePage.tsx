@@ -220,20 +220,50 @@ export function HomePage() {
         </section>
 
         {/* The camera: the only way to find objects and the security scanner */}
-        {gameStatus === 'running' ? (
-          <button onClick={openCamera} className="btn btn-alarm w-full !min-h-[72px] !text-base">
-            <Camera className="w-6 h-6" />
-            <span>OPEN CAMERA</span>
-          </button>
-        ) : (
-          <button
-            disabled
-            className="w-full min-h-[72px] flex items-center justify-center gap-2 border border-dashed border-mirage-borderLight text-mirage-textMuted text-[11px] font-bold tracking-[0.2em] uppercase cursor-not-allowed"
-          >
-            <Lock className="w-4 h-4" />
-            {gameStatus === 'ended' ? 'Camera offline · heist over' : 'Camera available when the heist starts'}
-          </button>
-        )}
+        <section className="space-y-2">
+          {gameStatus === 'running' ? (
+            <button onClick={openCamera} className="btn btn-alarm w-full !min-h-[72px] !text-base">
+              <Camera className="w-6 h-6" />
+              <span>OPEN CAMERA</span>
+            </button>
+          ) : (
+            <button
+              disabled
+              className="w-full min-h-[72px] flex items-center justify-center gap-2 border border-dashed border-mirage-borderLight text-mirage-textMuted text-[11px] font-bold tracking-[0.2em] uppercase cursor-not-allowed"
+            >
+              <Lock className="w-4 h-4" />
+              {gameStatus === 'ended' ? 'Camera offline · heist over' : 'Camera available when the heist starts'}
+            </button>
+          )}
+
+          {gameStatus !== 'ended' && (
+            <>
+              <p className="text-[11px] leading-snug text-mirage-textSecondary text-center">
+                <strong className="text-mirage-text">Objects only appear while your camera is open.</strong> The app never
+                alerts you outside it.
+              </p>
+              {/* How to find an object, in three steps */}
+              <ol className="grid grid-cols-3 border border-mirage-border text-[10px] leading-snug text-mirage-textMuted">
+                {[
+                  ['01', 'Read a clue', 'in the Clues tab'],
+                  ['02', 'Go there', 'where the clue points'],
+                  ['03', 'Open camera', 'and look around'],
+                ].map(([n, title, sub], i) => (
+                  <li key={n} className={`p-2 ${i < 2 ? 'border-r border-mirage-border' : ''}`}>
+                    <div className="font-display text-base leading-none text-mirage-accent">{n}</div>
+                    <div className="font-bold text-mirage-text mt-1 uppercase tracking-[0.08em]">{title}</div>
+                    <div>{sub}</div>
+                  </li>
+                ))}
+              </ol>
+              {gameStatus === 'not_started' && (
+                <p className="text-[11px] text-mirage-textMuted text-center">
+                  Want to try it now? Use <strong className="text-mirage-text">Test AR Camera</strong> in the How to Play tab.
+                </p>
+              )}
+            </>
+          )}
+        </section>
 
         {/* Briefing shown while waiting for the start signal */}
         {gameStatus === 'not_started' && (

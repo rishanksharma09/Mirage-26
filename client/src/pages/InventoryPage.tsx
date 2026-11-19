@@ -61,7 +61,7 @@ export function InventoryPage() {
           <EmptyState
             icon={<Box className="w-7 h-7" />}
             title="Vault empty"
-            description="Explore the campus, follow your leads, and secure objects in AR to fill the vault."
+            description="Follow your clues, open the camera at the right spot and collect objects to fill the vault."
           />
         ) : (
           <div className="grid grid-cols-2 gap-3 pt-1">

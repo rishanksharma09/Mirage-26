@@ -9,10 +9,8 @@ import {
   Scan,
   LogOut,
   ShieldCheck,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowDown,
+  Radar,
+  ScrollText,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import type { HeistTarget } from '@mirage/shared';
@@ -25,14 +23,14 @@ import { calculateDistanceMeters } from '../utils/useGeolocation';
  * The camera: the only way to find objects and the security scanner.
  *
  *   1. searching - camera feed only. Nothing is hinted: if nothing is in range, nothing shows.
- *   2. placed    - the player is in range of an object (or the security scanner during a scan);
- *                  it materialises in front of them. Tap it.
- *   3. question  - question to answer, or (scanner without a question) the check-in being verified
- *   4. success   - done; after a moment the camera goes back to searching
+ *   2. locating  - something is in range: "Something is nearby", hidden around the player
+ *   3. placed    - it materialised when they faced it. Tap it.
+ *   4. question  - question to answer, or (scanner without a question) the check-in being verified
+ *   5. success   - done; the camera goes back to searching
  *
  * The scanner takes priority over an object when both are in range (missing it costs points).
+ * Practice mode (How to Play): a demo object is "in range" at once; nothing goes to the server.
  */
-// locating: something is in range but hidden around the player; the arrow guides them to it
 type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'locating' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
@@ -41,10 +39,13 @@ const SCANNER_MODEL = '/models/security_scanner.glb';
 /** The scanner is shown bigger than regular objects (1 = normal object size, ~0.55 m). */
 const SCANNER_SCALE = 2;
 
-/** What was found: a game object or the security scanner. */
+/** Practice answers accepted (lower-case, spaces removed). */
+const PRACTICE_ANSWERS = ['gta', 'gta6', 'gtavi'];
+
+/** What was found: a game object, the security scanner, or the practice GTA VI disc. */
 interface Subject {
   key: string;
-  kind: 'object' | 'security';
+  kind: 'object' | 'security' | 'practice';
   target: HeistTarget | null;
   name: string;
   modelPath?: string;
@@ -58,12 +59,28 @@ interface SuccessInfo {
   title: string;
   subtitle: string;
   note: string;
+  /** Hint of the clue this collection unlocked, shown so the team knows where to go next. */
+  newClueHint?: string;
 }
+
+const PRACTICE_SUBJECT: Subject = {
+  key: 'practice',
+  kind: 'practice',
+  target: null,
+  name: 'GTA VI Master Disc',
+  modelPath: '/models/rare/gta6_cd.glb',
+  modelScale: 1.1,
+  question: 'Practice question: which game is this disc from? (Hint: type GTA)',
+  badge: (
+    <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] bg-paper text-ink">Practice</span>
+  ),
+};
 
 export function ARDiscovery() {
   const {
     team,
-    cameraOpen,
+    cameraOpen: gameCameraOpen,
+    practiceOpen: practice,
     closeCamera,
     nearbyTarget,
     collectTarget,
@@ -80,6 +97,7 @@ export function ARDiscovery() {
   const securityQuestion = (securityNearby.scan?.question || securityScan.question || '').trim();
   const scannerInRange = securityScan.active && !team?.securityScanCleared && !!securityNearby.scan;
   const candidate: Subject | null = useMemo(() => {
+    if (practice) return PRACTICE_SUBJECT;
     if (scannerInRange) {
       return {
         key: `security:${securityScan.id}`,
@@ -109,7 +127,8 @@ export function ARDiscovery() {
       };
     }
     return null;
-  }, [scannerInRange, securityScan.id, securityQuestion, nearbyTarget]);
+  }, [practice, scannerInRange, securityScan.id, securityQuestion, nearbyTarget]);
+  const cameraOpen = gameCameraOpen || practice;
 
   const sceneRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -123,7 +142,7 @@ export function ARDiscovery() {
   const [submitting, setSubmitting] = useState(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
-  // Arrow + signal guidance while the object is hidden around the player
+  // Signal guidance while the object is hidden around the player
   const [guide, setGuide] = useState<ScanGuide | null>(null);
 
   const phaseRef = useRef<Phase>(phase);
@@ -208,7 +227,7 @@ export function ARDiscovery() {
       stopCamera();
       setSubject(null);
     }
-  }, [cameraOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cameraOpen, practice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Always release the camera when this unmounts (logout etc.)
   useEffect(() => () => stopCamera(), [stopCamera]);
@@ -224,7 +243,7 @@ export function ARDiscovery() {
 
   // ── What was shown is no longer valid (teammate collected it, scan ended / cleared) ──
   useEffect(() => {
-    if (!subject || phase === 'success') return;
+    if (!subject || phase === 'success' || subject.kind === 'practice') return;
     const gone =
       subject.kind === 'object'
         ? !!subject.target && !!team?.collectedTargetIds.includes(subject.target.id)
@@ -240,20 +259,32 @@ export function ARDiscovery() {
       setSubmitting(true);
       setAnswerError(null);
 
-      if (current.kind === 'object' && current.target) {
+      if (current.kind === 'practice') {
+        setSubmitting(false);
+        if (!PRACTICE_ANSWERS.includes(answer.toLowerCase().replace(/\s+/g, ''))) {
+          return setAnswerError('Not quite. Type "GTA" to finish the practice.');
+        }
+        setSuccess({
+          title: 'PRACTICE COMPLETE',
+          subtitle: 'NO POINTS · THIS WAS ONLY A TEST',
+          note:
+            'In the heist it works the same way: go where a clue points, open the camera, look around when it says "Something is nearby", tap the object and answer its question.',
+        });
+      } else if (current.kind === 'object' && current.target) {
         const result = await collectTarget(current.target.id, answer);
         setSubmitting(false);
         if (!result.success) return setAnswerError(result.message);
-        const solved = result.clueCompleted ? 'Clue marked as collected. ' : 'Bonus find! Your existing clues stay active. ';
+        const solved = result.clueCompleted ? 'That clue is solved. ' : 'Bonus find! Your other clues stay active. ';
         const next = result.newClue
-          ? 'A new clue has been added to your field intel.'
+          ? ''
           : result.slotsFull
-          ? 'Clue slots full (3 active). Solve a clue to unlock new leads.'
-          : 'No further leads available right now.';
+          ? 'You already hold 3 clues, so no new clue this time. Solve one of them to unlock more.'
+          : 'No new clue right now.';
         setSuccess({
           title: 'OBJECT COLLECTED!',
           subtitle: `+${result.points ?? current.target.points} POINTS${result.bonus ? ` · ${result.bonus}` : ''}`,
-          note: solved + next,
+          note: (solved + next).trim(),
+          newClueHint: result.newClue?.hint,
         });
       } else {
         const result = await submitSecurityAnswer(answer);
@@ -299,12 +330,14 @@ export function ARDiscovery() {
     if (userAnswer.trim()) void submit(userAnswer.trim());
   };
 
-  // After success, go back to searching shortly (the camera stays open)
+  // After success, go back to searching shortly (the camera stays open). Not when a new clue
+  // is shown (the team needs time to read it) or after practice (the player closes it).
+  const autoContinue = phase === 'success' && !!success && !success.newClueHint && subject?.kind !== 'practice';
   useEffect(() => {
-    if (phase !== 'success') return;
+    if (!autoContinue) return;
     const timer = setTimeout(backToSearching, AUTO_CONTINUE_MS);
     return () => clearTimeout(timer);
-  }, [phase, backToSearching]);
+  }, [autoContinue, backToSearching]);
 
   // Debug + test mode only (the object list is only sent when dev tools are on): closest object
   const nearestDev =
@@ -324,7 +357,9 @@ export function ARDiscovery() {
   const isSecurity = subject?.kind === 'security';
   const cameraRunning = phase !== 'starting' && phase !== 'blocked' && phase !== 'error';
   // Searching status: only problems that stop the search are named (never whether something is near)
-  const searchStatus = geo.error
+  const searchStatus = practice
+    ? 'Starting practice…'
+    : geo.error
     ? 'Location is off · turn it on to search'
     : geo.latitude === null
     ? 'Waiting for GPS…'
@@ -339,11 +374,9 @@ export function ARDiscovery() {
       : phase === 'searching'
       ? searchStatus
       : phase === 'locating'
-      ? guide
-        ? guide.signal > 0.8
-          ? 'Signal locked. Hold steady…'
-          : 'Look around: follow the arrow to the signal'
-        : 'Signal detected…'
+      ? guide && guide.signal > 0.8
+        ? 'Signal locked. Hold steady…'
+        : 'Look around slowly · the signal gets stronger as you face it'
       : phase === 'placed' && subject
       ? isSecurity
         ? subject.question
@@ -388,8 +421,8 @@ export function ARDiscovery() {
       {/* Viewfinder corners */}
       {cameraRunning && phase !== 'success' && <Viewfinder locked={phase === 'placed' || phase === 'question'} />}
 
-      {/* Arrow towards the hidden object */}
-      {phase === 'locating' && guide && guide.signal <= 0.8 && <SearchArrow guide={guide} />}
+      {/* Something is in range but hidden around the player: no direction given, just the alert */}
+      {phase === 'locating' && <NearbyAlert />}
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 z-20 bg-ink-deep/90 border-b border-mirage-border">
@@ -406,7 +439,7 @@ export function ARDiscovery() {
             </span>
             <div className="min-w-0">
               <div className="text-[10px] font-bold tracking-[0.25em] text-mirage-text">
-                {isSecurity ? 'SECURITY CHECKPOINT' : 'OPTICAL SCAN'}
+                {isSecurity ? 'SECURITY CHECKPOINT' : practice ? 'PRACTICE RUN · NO POINTS' : 'OPTICAL SCAN'}
               </div>
               <div className="font-display text-lg leading-tight uppercase truncate">{subject ? subject.name : 'Camera'}</div>
             </div>
@@ -504,18 +537,40 @@ export function ARDiscovery() {
           >
             {phase === 'success' && success ? (
               <div className="text-center py-2 space-y-4">
-                <div className="h-24 flex items-center justify-center">
-                  <span className="stamp animate-stamp text-[40px] text-alarm">{isSecurity ? 'CLEARED' : 'SECURED'}</span>
+                <div className={`${success.newClueHint ? 'h-16' : 'h-24'} flex items-center justify-center`}>
+                  <span className="stamp animate-stamp text-[40px] text-alarm">
+                    {isSecurity ? 'CLEARED' : subject.kind === 'practice' ? 'NICE' : 'SECURED'}
+                  </span>
                 </div>
                 <div>
                   <h2 className="font-display text-[28px] leading-none uppercase">{success.title}</h2>
                   <div className="text-sm font-bold tracking-[0.1em] text-alarm-dark mt-2">{success.subtitle}</div>
                 </div>
-                <p className="font-type text-[14px] leading-snug text-ink-muted">{success.note}</p>
-                <button onClick={backToSearching} className="btn btn-ink w-full">
-                  <span>Keep searching</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                {success.note && <p className="font-type text-[14px] leading-snug text-ink-muted">{success.note}</p>}
+
+                {/* The clue this find unlocked: where to go next */}
+                {success.newClueHint && (
+                  <div className="text-left border-2 border-ink bg-white/50 p-3 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-[0.2em] text-alarm-dark">
+                      <ScrollText className="w-3.5 h-3.5" />
+                      YOUR NEXT CLUE
+                    </div>
+                    <p className="font-type text-[15px] leading-snug text-ink">“{success.newClueHint}”</p>
+                    <p className="text-[11px] text-ink-muted">Saved to the Clues tab, so you can read it again any time.</p>
+                  </div>
+                )}
+
+                {subject.kind === 'practice' ? (
+                  <button onClick={exit} className="btn btn-ink w-full">
+                    <span>Done</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button onClick={backToSearching} className="btn btn-ink w-full">
+                    <span>{success.newClueHint ? 'Got it · keep searching' : 'Keep searching'}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             ) : subject.question === null ? (
               // Security check-in without a question: verifying, or an error to retry
@@ -599,20 +654,18 @@ export function ARDiscovery() {
   );
 }
 
-/** Big arrow in the middle of the camera view pointing the way to turn. */
-function SearchArrow({ guide }: { guide: ScanGuide }) {
-  const horizontal = Math.abs(guide.turn) >= Math.abs(guide.tilt);
-  const Icon = horizontal ? (guide.turn < 0 ? ArrowLeft : ArrowRight) : guide.tilt > 0 ? ArrowUp : ArrowDown;
-  const label = horizontal
-    ? `Turn ${guide.turn < 0 ? 'left' : 'right'} ${Math.round(Math.abs(guide.turn))}°`
-    : `Tilt ${guide.tilt > 0 ? 'up' : 'down'}`;
+/** Pulsing "something is nearby" alert in the middle of the camera view (no direction). */
+function NearbyAlert() {
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-      <div className="flex flex-col items-center gap-1.5 animate-pulse">
+    // Upper part of the screen, so the centre stays clear for the glow and the object itself
+    <div className="absolute top-28 left-0 right-0 z-10 flex justify-center pointer-events-none">
+      <div className="flex flex-col items-center gap-2 animate-pulse">
         <div className="w-16 h-16 bg-ink-deep/70 border-2 border-alarm-bright flex items-center justify-center">
-          <Icon className="w-9 h-9 text-mirage-accent" />
+          <Radar className="w-9 h-9 text-mirage-accent" />
         </div>
-        <span className="text-[11px] font-bold tracking-[0.15em] uppercase text-white bg-ink-deep/70 px-2 py-0.5">{label}</span>
+        <span className="text-[12px] font-bold tracking-[0.2em] uppercase text-white bg-ink-deep/70 px-2.5 py-1">
+          Something is nearby
+        </span>
       </div>
     </div>
   );

@@ -26,6 +26,12 @@ import { startHotZone, endHotZone, getActiveHotZone, objectsInside } from '../se
 import { warmCollectedCache } from '../services/collectedCache.js';
 import { clearAllWrongAnswers } from '../services/answerLimiter.js';
 import { GameClock, GAME_CONSTANTS } from '@mirage/shared';
+import {
+  listRegisteredTeams,
+  saveRegisteredTeam,
+  removeRegisteredTeam,
+  RegistrationError,
+} from '../services/registrationService.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -87,6 +93,65 @@ adminRouter.get('/teams/:teamId', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('[adminRouter] Team detail error:', error);
     res.status(500).json({ success: false, error: 'Could not load team details.' });
+  }
+});
+
+// ── Registered teams (who may sign in) ───────────────────────────────────
+
+function registrationFailure(res: Response, error: unknown, fallback: string): void {
+  if (error instanceof RegistrationError) {
+    res.status(error.status).json({ success: false, error: error.message });
+    return;
+  }
+  console.error(`[adminRouter] ${fallback}`, error);
+  res.status(500).json({ success: false, error: fallback });
+}
+
+/** GET /api/admin/registrations — every team allowed to play, with member emails. */
+adminRouter.get('/registrations', async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, teams: await listRegisteredTeams() });
+  } catch (error) {
+    registrationFailure(res, error, 'Could not load registered teams.');
+  }
+});
+
+/** POST /api/admin/registrations { name, code?, emails: [...] } — add a team. First email = leader. */
+adminRouter.post('/registrations', async (req: Request, res: Response) => {
+  try {
+    const team = await saveRegisteredTeam({ name: req.body?.name, code: req.body?.code, emails: req.body?.emails });
+    res.json({ success: true, team });
+  } catch (error) {
+    registrationFailure(res, error, 'Could not add the team.');
+  }
+});
+
+/** PUT /api/admin/registrations/:teamId { name, code?, emails } — replace a team's details. */
+adminRouter.put('/registrations/:teamId', async (req: Request, res: Response) => {
+  try {
+    const team = await saveRegisteredTeam({
+      teamId: teamIdFromRequest(req),
+      name: req.body?.name,
+      code: req.body?.code,
+      emails: req.body?.emails,
+    });
+    await markLeaderboardDirty();
+    res.json({ success: true, team });
+  } catch (error) {
+    registrationFailure(res, error, 'Could not update the team.');
+  }
+});
+
+/** DELETE /api/admin/registrations/:teamId — members can no longer sign in. */
+adminRouter.delete('/registrations/:teamId', async (req: Request, res: Response) => {
+  try {
+    if (!(await removeRegisteredTeam(teamIdFromRequest(req)))) {
+      res.status(404).json({ success: false, error: 'Team not found.' });
+      return;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    registrationFailure(res, error, 'Could not remove the team.');
   }
 });
 

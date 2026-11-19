@@ -148,6 +148,10 @@ interface GameContextType {
   // Nearby checks run only while it is open, and nothing is announced outside it.
   cameraOpen: boolean;
   openCamera: () => void;
+  /** Practice camera (How to Play): shows a demo object, never talks to the server, works any time. */
+  practiceOpen: boolean;
+  openPracticeCamera: () => void;
+  /** Closes the camera (game or practice). */
   closeCamera: () => void;
 }
 
@@ -264,6 +268,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   // AR & Panel states
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const cameraOpenRef = useRef(false);
   cameraOpenRef.current = cameraOpen;
   const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
@@ -333,6 +338,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setSimulatedTarget(null);
     setServerNearby(null);
     setCameraOpen(false);
+    setPracticeOpen(false);
     setIsNotificationPanelOpen(false);
     setGameClock(null);
     setHotZone(null);
@@ -837,9 +843,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     // Called from the OPEN CAMERA tap: iPhone only shows the motion-sensor prompt inside a tap
     primeOrientationPermission();
     setIsNotificationPanelOpen(false);
+    setPracticeOpen(false);
     setCameraOpen(true);
   }, []);
-  const closeCamera = useCallback(() => setCameraOpen(false), []);
+  const openPracticeCamera = useCallback(() => {
+    primeOrientationPermission();
+    setIsNotificationPanelOpen(false);
+    setCameraOpen(false);
+    setPracticeOpen(true);
+  }, []);
+  const closeCamera = useCallback(() => {
+    setCameraOpen(false);
+    setPracticeOpen(false);
+  }, []);
   const openNotificationPanel = useCallback(() => setIsNotificationPanelOpen(true), []);
   const closeNotificationPanel = useCallback(() => setIsNotificationPanelOpen(false), []);
 
@@ -891,6 +907,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         closeNotificationPanel,
         cameraOpen,
         openCamera,
+        practiceOpen,
+        openPracticeCamera,
         closeCamera,
       }}
     >

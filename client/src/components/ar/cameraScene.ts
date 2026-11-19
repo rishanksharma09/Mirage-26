@@ -6,7 +6,7 @@ import { loadModel, addLights, rayHitsObject } from './modelUtils';
  * When they are in range of something, `show()` hides its model somewhere AROUND them:
  *
  *  - With the phone's motion sensors ("gyro mode"): the object sits slightly below eye level
- *    55–120° to one side. An arrow + signal meter guide the player to turn to it; when they
+ *    55–120° to one side. A "Something is nearby" alert + signal meter guide the player to turn to it; when they
  *    hold it in view it materialises and stays fixed in that direction as they turn
  *    (3 degrees of freedom: rotation is tracked, walking is not).
  *  - Without motion sensors: a short scan, then the object materialises in front.

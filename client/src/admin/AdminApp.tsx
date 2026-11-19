@@ -16,6 +16,7 @@ import { HotZonePanel } from './HotZonePanel';
 import { DangerZonePanel } from './DangerZonePanel';
 import { PowerUpPanel } from './PowerUpPanel';
 import { TeamsPanel } from './TeamsPanel';
+import { RegistrationsPanel } from './RegistrationsPanel';
 import { TeamDetail } from './TeamDetail';
 import { Button, Message, inputClass } from './ui';
 
@@ -195,6 +196,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <TeamsPanel teams={teams} scanActive={!!scan} onSelect={setSelectedTeamId} />
+
+        <RegistrationsPanel onChanged={loadTeams} onAuthError={onLogout} />
 
         <DangerZonePanel onChanged={refreshAll} />
       </main>
