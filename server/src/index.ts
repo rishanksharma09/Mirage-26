@@ -12,6 +12,7 @@ import { initRealtime, connectionCount } from './services/realtime.js';
 import './services/collectedCache.js'; // warms the Redis cache whenever Redis connects
 import { initGameClock, getGameClock } from './services/gameClock.js';
 import { requireAuth } from './middleware/auth.js';
+import { rateLimit, byIp, byPlayer } from './middleware/rateLimit.js';
 
 dotenv.config();
 
@@ -25,8 +26,33 @@ const CLIENT_ORIGIN = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
+// Behind Nginx / Docker the TCP peer is the proxy; read the player's IP from X-Forwarded-For,
+// but only when the request comes from a local or private-network proxy (never from the internet).
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, uniquelocal');
+
 app.use(cors({ origin: CLIENT_ORIGIN, credentials: true }));
 app.use(express.json());
+
+// ── Rate limits ─────────────────────────────────────────────────────────
+// Sign-in by IP: many players share one campus IP, so the limit is high and only stops floods.
+const signInLimit = rateLimit({
+  name: 'signin',
+  windowMs: 60_000,
+  max: Number(process.env.SIGNIN_LIMIT_PER_MINUTE) || 300,
+  key: byIp,
+  message: 'Too many sign-in attempts from this network. Wait a minute and try again.',
+});
+app.use('/api/auth/google', signInLimit);
+app.use('/api/auth/dev-login', signInLimit);
+// Game requests per player (not per IP): far above normal play, stops a phone stuck in a loop.
+const playerLimit = rateLimit({
+  name: 'player',
+  windowMs: 60_000,
+  max: Number(process.env.PLAYER_LIMIT_PER_MINUTE) || 60,
+  key: byPlayer,
+  message: 'Too many requests. Slow down and try again in a few seconds.',
+});
+app.use(['/api/teams', '/api/objects', '/api/leaderboard', '/api/game'], playerLimit);
 
 // Routes
 app.use('/api/auth', authRouter);

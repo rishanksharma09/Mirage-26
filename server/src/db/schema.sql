@@ -116,3 +116,13 @@ CREATE TABLE IF NOT EXISTS game_clock (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 INSERT INTO game_clock (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Security scan check-ins for the running scan: which crew members have been scanned.
+-- A team is cleared (teams.security_scan_cleared) once enough members have checked in.
+-- Emptied whenever a new scan starts.
+CREATE TABLE IF NOT EXISTS security_scan_checkins (
+  team_id VARCHAR(64) NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  checked_in_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (team_id, email)
+);

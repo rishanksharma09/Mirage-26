@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ShieldAlert, ShieldCheck, Zap, CheckCircle2, AlertTriangle, Radio, Trash2 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { formatTime } from './ui/shared';
+import { ScanProgress, getScanProgress } from './ScanProgress';
 
 export function NotificationPanel() {
   const {
@@ -14,6 +15,7 @@ export function NotificationPanel() {
     securityScan,
     openCamera,
     team,
+    player,
   } = useGame();
 
   // Security scan countdown
@@ -35,6 +37,7 @@ export function NotificationPanel() {
   if (!isNotificationPanelOpen) return null;
 
   const isScanCleared = team?.securityScanCleared || false;
+  const scanProgress = getScanProgress(team, player?.email);
 
   const iconMap = {
     security: <ShieldAlert className="w-4 h-4 text-mirage-accent" />,
@@ -116,11 +119,18 @@ export function NotificationPanel() {
                     </div>
 
                     <p className={`font-type text-[13px] leading-snug ${isScanCleared ? 'text-ink-muted' : ''}`}>
-                      Go to {securityScan.designatedLocationName}, open your camera there and find the security scanner. Tap it to
-                      check in.
+                      {scanProgress.required} of your crew must each go to {securityScan.designatedLocationName}, open the camera
+                      there and tap the security scanner to get scanned.
                     </p>
 
-                    {!isScanCleared && (
+                    <ScanProgress
+                      scanned={scanProgress.scanned}
+                      required={scanProgress.required}
+                      meScanned={scanProgress.meScanned}
+                      tone={isScanCleared ? 'paper' : 'alarm'}
+                    />
+
+                    {!isScanCleared && !scanProgress.meScanned && (
                       <button onClick={openCamera} className="btn btn-ink w-full">
                         <ShieldCheck className="w-4 h-4" />
                         OPEN CAMERA

@@ -7,7 +7,8 @@ import {
 } from '@mirage/shared';
 import { redis, isRedisReady, REDIS_KEYS } from '../db/redis.js';
 import { isWithinGeofence } from '../utils/geo.js';
-import { inRangeForAnswer } from './sightings.js';
+import { inRangeForAnswer, wasRecentlySighted } from './sightings.js';
+import { devToolsEnabled } from './authService.js';
 import { teamService } from './teamService.js';
 import { markLeaderboardDirty } from './leaderboard.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
@@ -158,6 +159,7 @@ export async function findNearbySecurityScan(latitude: number, longitude: number
 
 export async function answerSecurityScan(
   teamId: string,
+  email: string,
   scanId: string,
   latitude: number,
   longitude: number,
@@ -168,6 +170,10 @@ export async function answerSecurityScan(
 
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
     return { success: false, message: 'Waiting for GPS. Make sure location access is allowed.' };
+  }
+  // The scanner must have been shown in this team's camera first (local test mode excepted)
+  if (!devToolsEnabled() && !(await wasRecentlySighted(teamId, `security:${scan.id}`))) {
+    return { success: false, message: 'Find the security scanner with your camera first.' };
   }
   const { distanceMeters } = isWithinGeofence(latitude, longitude, scan.latitude, scan.longitude, scan.radiusMeters);
   // A little outside the area is fine if the camera just showed this team the scanner (GPS drift)
@@ -192,10 +198,18 @@ export async function answerSecurityScan(
     };
   }
 
-  // Atomic per-team update in Postgres; this flag is what the penalty reads.
-  const updated = await teamService.clearSecurityScan(teamId);
-  if (!updated) return { success: false, message: 'Team not found.' };
-  return { success: true, message: 'Security scan done. Your team is cleared.', state: updated };
+  // Record this member; the team is cleared (the flag the penalty reads) once enough members are in.
+  const result = await teamService.checkInSecurityScan(teamId, email);
+  if (!result) return { success: false, message: 'Team not found.' };
+  const { securityScanCheckins, securityScanRequired, securityScanCleared } = result.state.team;
+  const progress = `${Math.min(securityScanCheckins.length, securityScanRequired)}/${securityScanRequired}`;
+  const left = securityScanRequired - securityScanCheckins.length;
+  const message = securityScanCleared
+    ? `Crew scanned ${progress}. Your team is cleared.`
+    : `${result.alreadyScanned ? 'You were already scanned' : 'You are scanned'} (${progress}). ${left} more crew member${
+        left === 1 ? '' : 's'
+      } must scan before the deadline.`;
+  return { success: true, message, state: result.state };
 }
 
 /**

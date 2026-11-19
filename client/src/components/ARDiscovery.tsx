@@ -17,6 +17,7 @@ import {
 import { useGame, GameNotification } from '../context/GameContext';
 import type { HeistTarget } from '@mirage/shared';
 import { RarityBadge } from './ui/shared';
+import { getScanProgress } from './ScanProgress';
 import { PermissionHowTo } from './PermissionGate';
 import { startCameraScene, primeOrientationPermission, CameraScene, ScanGuide } from './ar/cameraScene';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
@@ -96,11 +97,14 @@ export function ARDiscovery() {
     lastNearbyCheck,
     devTargets,
     notifications,
+    player,
   } = useGame();
 
   // ── What is in range right now ─────────────────────────────────────
   const securityQuestion = (securityNearby.scan?.question || securityScan.question || '').trim();
-  const scannerInRange = securityScan.active && !team?.securityScanCleared && !!securityNearby.scan;
+  // Each crew member is scanned once; the team is cleared when enough members are scanned
+  const myScan = getScanProgress(team, player?.email);
+  const scannerInRange = securityScan.active && !myScan.cleared && !myScan.meScanned && !!securityNearby.scan;
   const candidate: Subject | null = useMemo(() => {
     if (practice) return PRACTICE_SUBJECT;
     if (scannerInRange) {
@@ -252,9 +256,9 @@ export function ARDiscovery() {
     const gone =
       subject.kind === 'object'
         ? !!subject.target && !!team?.collectedTargetIds.includes(subject.target.id)
-        : !securityScan.active || !!team?.securityScanCleared;
+        : !securityScan.active || myScan.cleared || myScan.meScanned;
     if (gone) backToSearching();
-  }, [subject, phase, team?.collectedTargetIds, team?.securityScanCleared, securityScan.active, backToSearching]);
+  }, [subject, phase, team?.collectedTargetIds, myScan.cleared, myScan.meScanned, securityScan.active, backToSearching]);
 
   // ── Submitting (answer or check-in) ────────────────────────────────
   const submit = useCallback(
@@ -295,11 +299,22 @@ export function ARDiscovery() {
         const result = await submitSecurityAnswer(answer);
         setSubmitting(false);
         if (!result.success) return setAnswerError(result.message);
-        setSuccess({
-          title: 'SECURITY SCAN DONE',
-          subtitle: 'PENALTY AVOIDED',
-          note: 'Your team is cleared. The security countdown is gone for all your teammates.',
-        });
+        const p = result.progress;
+        setSuccess(
+          !p || p.cleared
+            ? {
+                title: 'CREW CLEARED',
+                subtitle: p ? `${p.scanned}/${p.required} SCANNED · PENALTY AVOIDED` : 'PENALTY AVOIDED',
+                note: 'Enough of your crew has been scanned. The security countdown is gone for all your teammates.',
+              }
+            : {
+                title: 'YOU ARE SCANNED',
+                subtitle: `CREW SCANNED ${p.scanned}/${p.required}`,
+                note: `${p.required - p.scanned} more crew member${
+                  p.required - p.scanned === 1 ? '' : 's'
+                } must come here and scan before the deadline, or the whole crew loses points. Tell your team!`,
+              }
+        );
       }
       phaseRef.current = 'success';
       setPhase('success');

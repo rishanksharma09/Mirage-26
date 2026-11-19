@@ -67,9 +67,9 @@ export function TeamsPanel({ teams, scanActive, onSelect }: Props) {
                   {scanActive && (
                     <td className="py-2 px-2">
                       {t.securityScanCleared ? (
-                        <span className="text-emerald-400 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" />Cleared</span>
+                        <span className="text-emerald-400 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" />Cleared {t.securityScanCheckins}/{t.securityScanRequired}</span>
                       ) : (
-                        <span className="text-amber-400 flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Pending</span>
+                        <span className="text-amber-400 flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Pending {t.securityScanCheckins}/{t.securityScanRequired}</span>
                       )}
                     </td>
                   )}

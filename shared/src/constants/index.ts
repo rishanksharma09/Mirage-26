@@ -32,6 +32,8 @@ export const GAME_CONSTANTS = {
     TRIGGER_MAX_MINUTES: 50,
     WINDOW_MINUTES: 7,
     PENALTY_POINTS: 100,
+    /** Crew members who must each be scanned to clear the team (fewer if the team is smaller). */
+    REQUIRED_MEMBERS: 2,
     LOCATION_CODE: 'COS',
   },
 

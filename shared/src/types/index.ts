@@ -71,6 +71,10 @@ export interface Team {
   clues: TeamClue[];
   activePowerUp: ActivePowerUp | null;
   securityScanCleared: boolean;
+  /** Emails of the crew members already scanned at the running security scan. */
+  securityScanCheckins: string[];
+  /** How many members must be scanned to clear the team (2, or fewer for a smaller team). */
+  securityScanRequired: number;
 }
 
 /**
@@ -233,7 +237,10 @@ export interface ServerToClientEvents {
 
 export interface ClientToServerEvents {
   /** Ask which uncollected object (if any) the player is standing at. Answered via the ack callback. */
-  'nearby:check': (payload: { latitude: number; longitude: number }, ack: (result: NearbyResult) => void) => void;
+  'nearby:check': (
+    payload: { latitude: number; longitude: number; accuracy?: number },
+    ack: (result: NearbyResult) => void
+  ) => void;
   /** Submit the active security scan answer after the team reaches the scan location. */
   'security:answer': (
     payload: { scanId: string; latitude: number; longitude: number; answer: string },

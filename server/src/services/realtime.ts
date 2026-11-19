@@ -10,7 +10,8 @@ import {
   type TeamState,
   type ActivePowerUp,
 } from '@mirage/shared';
-import { verifySession, SessionClaims } from './authService.js';
+import { verifySession, SessionClaims, devToolsEnabled } from './authService.js';
+import { checkMovement } from './movement.js';
 import { teamService } from './teamService.js';
 import { findNearby } from './nearby.js';
 import { recordSighting } from './sightings.js';
@@ -90,6 +91,30 @@ export function initRealtime(server: http.Server, clientOrigin: string | string[
       socket.data.lastNearbyAt = now;
 
       try {
+        // Anti-teleport: a position the player could not have reached this fast finds nothing.
+        // (Off in local test mode, which simulates jumping between objects.)
+        if (!devToolsEnabled()) {
+          const accuracy = Number(payload?.accuracy);
+          const verdict = await checkMovement(
+            `${teamId}:${socket.data.session.email}`,
+            lat,
+            lon,
+            Number.isFinite(accuracy) ? accuracy : undefined
+          );
+          if (verdict === 'rough_fix') {
+            // Too imprecise to place the player: nothing found, and the track is left alone
+            socket.data.lastNearby = EMPTY_NEARBY;
+            return ack(EMPTY_NEARBY);
+          }
+          if (verdict === 'too_soon') return ack(socket.data.lastNearby ?? EMPTY_NEARBY);
+          if (verdict === 'implausible') {
+            socket.data.lastNearby = EMPTY_NEARBY;
+            ack(EMPTY_NEARBY);
+            socket.emit('security:nearby', { scan: null, distanceMeters: null });
+            return;
+          }
+        }
+
         const result = await findNearby(teamId, lat, lon);
         socket.data.lastNearby = result;
         ack(result);
@@ -108,6 +133,7 @@ export function initRealtime(server: http.Server, clientOrigin: string | string[
       if (typeof ack !== 'function') return;
       const result = await answerSecurityScan(
         teamId,
+        socket.data.session.email,
         String(payload?.scanId || ''),
         Number(payload?.latitude),
         Number(payload?.longitude),

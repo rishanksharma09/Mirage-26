@@ -20,6 +20,7 @@ import { pool, query } from '../db/postgres.js';
 import { targetService } from './targetService.js';
 import { isWithinGeofence } from '../utils/geo.js';
 import { inRangeForAnswer, wasRecentlySighted, SIGHTING_GRACE_METERS } from './sightings.js';
+import { devToolsEnabled } from './authService.js';
 import { setCollected } from './collectedCache.js';
 import { secondsUntilUnlocked, recordWrongAnswer } from './answerLimiter.js';
 import { getGameClock } from './gameClock.js';
@@ -68,7 +69,22 @@ function rowToTeam(row: any, collectedIds: string[], clues: TeamClue[], activePo
     clues,
     activePowerUp,
     securityScanCleared: row.security_scan_cleared,
+    securityScanCheckins: [],
+    securityScanRequired: GAME_CONSTANTS.SECURITY_SCAN.REQUIRED_MEMBERS,
   };
+}
+
+/** Members needed to clear a scan: 2, or fewer for a smaller team (dev teams have no members: 1). */
+function requiredScanMembers(memberCount: number): number {
+  return Math.max(1, Math.min(GAME_CONSTANTS.SECURITY_SCAN.REQUIRED_MEMBERS, memberCount));
+}
+
+async function loadScanCheckins(db: Queryable, teamId: string): Promise<string[]> {
+  const res = await db.query(
+    `SELECT email FROM security_scan_checkins WHERE team_id = $1 ORDER BY checked_in_at`,
+    [teamId]
+  );
+  return res.rows.map((r: any) => r.email as string);
 }
 
 async function loadCollections(db: Queryable, teamId: string): Promise<CollectionRow[]> {
@@ -126,6 +142,8 @@ async function loadState(db: Queryable, teamRow: any, clues?: TeamClue[]): Promi
   const members = await loadMembers(db, teamRow.id);
   const activePowerUp = await getActiveGlobalPowerUp();
   const team = rowToTeam(teamRow, collections.map((c) => c.targetId), teamClues, activePowerUp);
+  team.securityScanCheckins = await loadScanCheckins(db, teamRow.id);
+  team.securityScanRequired = requiredScanMembers(members.length);
   return buildState(team, collections, members);
 }
 
@@ -178,6 +196,7 @@ class TeamService {
       await client.query(`DELETE FROM collections`);
       await client.query(`DELETE FROM team_clues`);
       await client.query(`DELETE FROM score_adjustments`);
+      await client.query(`DELETE FROM security_scan_checkins`);
       await client.query(
         `UPDATE teams SET score = 0, score_reached_at = NULL, security_scan_cleared = FALSE, last_active_at = NOW()`
       );
@@ -190,18 +209,47 @@ class TeamService {
     });
   }
 
+  /** A new scan starts: every team uncleared, nobody scanned yet. */
   public async resetSecurityScanStatus(): Promise<void> {
-    await query(`UPDATE teams SET security_scan_cleared = FALSE`, []);
+    await withTransaction(async (client) => {
+      await client.query(`DELETE FROM security_scan_checkins`);
+      await client.query(`UPDATE teams SET security_scan_cleared = FALSE`);
+    });
   }
 
-  /** Marks a team cleared after the server validates the security answer. */
-  public async clearSecurityScan(teamId: string): Promise<TeamState | null> {
-    const res = await query(
-      `UPDATE teams SET security_scan_cleared = TRUE, last_active_at = NOW()
-       WHERE id = $1 RETURNING *`,
-      [teamId]
-    );
-    return res.rows[0] ? loadState(pool, res.rows[0]) : null;
+  /**
+   * Records that one crew member was scanned (after the server validated location and answer).
+   * The team is cleared once securityScanRequired different members have been scanned.
+   * The team row is locked so two members scanning at the same moment are both counted.
+   */
+  public async checkInSecurityScan(
+    teamId: string,
+    email: string
+  ): Promise<{ state: TeamState; alreadyScanned: boolean; justCleared: boolean } | null> {
+    return withTransaction(async (client) => {
+      const teamRes = await client.query(`SELECT * FROM teams WHERE id = $1 FOR UPDATE`, [teamId]);
+      if (!teamRes.rows[0]) return null;
+      const inserted = await client.query(
+        `INSERT INTO security_scan_checkins (team_id, email) VALUES ($1, $2)
+         ON CONFLICT (team_id, email) DO NOTHING RETURNING email`,
+        [teamId, email.toLowerCase()]
+      );
+      const alreadyScanned = inserted.rowCount === 0;
+      const scanned = (await loadScanCheckins(client, teamId)).length;
+      const required = requiredScanMembers((await loadMembers(client, teamId)).length);
+
+      let row = teamRes.rows[0];
+      let justCleared = false;
+      if (!row.security_scan_cleared && scanned >= required) {
+        const updated = await client.query(
+          `UPDATE teams SET security_scan_cleared = TRUE, last_active_at = NOW() WHERE id = $1 RETURNING *`,
+          [teamId]
+        );
+        row = updated.rows[0];
+        justCleared = true;
+      }
+      return { state: await loadState(client, row), alreadyScanned, justCleared };
+    });
   }
 
   /**
@@ -273,6 +321,7 @@ class TeamService {
     const res = await query(
       // Separate counts per table (joining all three at once multiplies rows per team)
       `SELECT t.id, t.name, t.code, t.score, t.security_scan_cleared,
+              (SELECT COUNT(*) FROM security_scan_checkins sc WHERE sc.team_id = t.id)::int AS scan_checkins,
               t.last_active_at, t.created_at,
               (SELECT COUNT(*) FROM collections c WHERE c.team_id = t.id)::int AS objects_collected,
               (SELECT COUNT(*) FROM team_clues tc WHERE tc.team_id = t.id AND tc.status = 'active')::int AS active_clues,
@@ -288,6 +337,8 @@ class TeamService {
       code: row.code,
       score: row.score,
       securityScanCleared: row.security_scan_cleared,
+      securityScanCheckins: row.scan_checkins,
+      securityScanRequired: requiredScanMembers(row.registered_members),
       lastActiveAt: row.last_active_at ? new Date(row.last_active_at).getTime() : null,
       createdAt: row.created_at ? new Date(row.created_at).getTime() : null,
       objectsCollected: row.objects_collected,
@@ -401,6 +452,10 @@ class TeamService {
     // 1. GPS quality: a very rough fix could place the player anywhere. Skipped when the
     //    team's camera was just shown this object (it already proved they were in range).
     const sightedRecently = await wasRecentlySighted(teamId, targetId);
+    // The object must have been shown in this team's camera first (local test mode excepted)
+    if (!sightedRecently && !devToolsEnabled()) {
+      return { success: false, message: 'Find the object with your camera first, then answer its question.' };
+    }
     const maxAccuracy = GAME_CONSTANTS.GEOFENCE.MAX_ALLOWABLE_ACCURACY_METERS;
     if (!sightedRecently && typeof accuracyMeters === 'number' && accuracyMeters > maxAccuracy) {
       return {

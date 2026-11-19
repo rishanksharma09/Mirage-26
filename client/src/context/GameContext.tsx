@@ -60,6 +60,13 @@ export interface ClueView {
   source: HeistTarget | null;
 }
 
+/** Result of a security scan answer, with the crew's scan progress when it succeeded. */
+export interface SecurityAnswerOutcome {
+  success: boolean;
+  message: string;
+  progress?: { scanned: number; required: number; cleared: boolean };
+}
+
 export interface CollectAttemptResult {
   success: boolean;
   message: string;
@@ -105,7 +112,7 @@ interface GameContextType {
   totalTeams: number;
   securityScan: SecurityScanEvent;
   securityNearby: SecurityNearbyResult;
-  submitSecurityAnswer: (answer: string) => Promise<{ success: boolean; message: string }>;
+  submitSecurityAnswer: (answer: string) => Promise<SecurityAnswerOutcome>;
   notifications: GameNotification[];
 
   // Clue state
@@ -302,6 +309,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // ── Applying server state ──────────────────────────────────────────
   // Collections this phone made itself, so a teammate notification isn't shown for them.
   const ownCollectionsRef = useRef<Set<string>>(new Set());
+  // Set just before applying the state from this phone's own security scan (no teammate alert)
+  const ownScanRef = useRef(false);
   const knownCollectionsRef = useRef<Set<string> | null>(null);
 
   const applyState = useCallback((state: TeamState) => {
@@ -320,6 +329,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }
     }
     knownCollectionsRef.current = new Set(state.collections.map((c) => c.targetId));
+
+    // A teammate was scanned at the security checkpoint (this phone's own scan is announced elsewhere)
+    const before = teamStateRef.current?.team;
+    const after = state.team;
+    const beforeCount = before?.securityScanCheckins?.length ?? 0;
+    const afterCount = after.securityScanCheckins?.length ?? 0;
+    if (before && !ownScanRef.current && afterCount > beforeCount) {
+      const required = after.securityScanRequired ?? 2;
+      addNotification(
+        after.securityScanCleared && !before.securityScanCleared
+          ? { type: 'success', title: 'CREW CLEARED', message: `${Math.min(afterCount, required)}/${required} of your crew scanned. No penalty.`, duration: 6000 }
+          : {
+              type: 'success',
+              title: 'TEAMMATE SCANNED',
+              message: `Crew scanned ${Math.min(afterCount, required)}/${required}. ${required - afterCount} more needed at the checkpoint.`,
+              duration: 6000,
+            }
+      );
+    }
+    ownScanRef.current = false;
 
     setTeamState(state);
     writeJson(STATE_KEY, state);
@@ -512,7 +541,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setSecurityScan(scan);
       setSecurityNearby({ scan: null, distanceMeters: null });
       // The server resets every team to "not cleared" when a new scan starts
-      setTeamState((prev) => (prev ? { ...prev, team: { ...prev.team, securityScanCleared: false } } : prev));
+      setTeamState((prev) =>
+        prev ? { ...prev, team: { ...prev.team, securityScanCleared: false, securityScanCheckins: [] } } : prev
+      );
       // Ask right away whether we're already inside the scan area
       securityScanRef.current = scan;
       setTimeout(() => checkNearbyRef.current(true), 0);
@@ -638,7 +669,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     checkInFlight.current = true;
     socket
       .timeout(8000)
-      .emit('nearby:check', { latitude, longitude }, (err: Error | null, result) => {
+      .emit('nearby:check', { latitude, longitude, accuracy: geoRef.current.accuracy ?? undefined }, (err: Error | null, result) => {
         checkInFlight.current = false;
         if (!err) setServerNearby(result.target);
         setLastNearbyCheck({
@@ -817,20 +848,35 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!socket?.connected || !scan || latitude === null || longitude === null) {
       return { success: false, message: 'Reach the active security location first.' };
     }
-    return new Promise<{ success: boolean; message: string }>((resolve) => {
+    return new Promise<SecurityAnswerOutcome>((resolve) => {
       socket.timeout(8000).emit(
         'security:answer',
         { scanId: scan.id, latitude, longitude, answer },
         (err, result) => {
           if (err) resolve({ success: false, message: 'Security answer timed out. Try again.' });
           else {
+            let progress: SecurityAnswerOutcome['progress'];
             if (result.success) {
-              // Apply the cleared state now, so the pending banner and timer go away at once
-              if (result.state) applyState(result.state);
+              // Apply the new state now, so this phone's scanner and the banners update at once
+              if (result.state) {
+                ownScanRef.current = true;
+                applyState(result.state);
+                const t = result.state.team;
+                progress = {
+                  scanned: Math.min(t.securityScanCheckins.length, t.securityScanRequired),
+                  required: t.securityScanRequired,
+                  cleared: t.securityScanCleared,
+                };
+              }
               setSecurityNearby({ scan: null, distanceMeters: null });
-              addNotification({ type: 'success', title: 'SECURITY SCAN DONE', message: result.message, duration: 5000 });
+              addNotification({
+                type: 'success',
+                title: progress && !progress.cleared ? 'YOU ARE SCANNED' : 'CREW CLEARED',
+                message: result.message,
+                duration: 6000,
+              });
             }
-            resolve(result);
+            resolve({ success: result.success, message: result.message, progress });
           }
         }
       );

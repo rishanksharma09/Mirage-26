@@ -62,6 +62,9 @@ export interface AdminTeamRow {
   code: string;
   score: number;
   securityScanCleared: boolean;
+  /** Members scanned at the running security scan, and how many are needed. */
+  securityScanCheckins: number;
+  securityScanRequired: number;
   lastActiveAt: number | null;
   createdAt: number | null;
   objectsCollected: number;

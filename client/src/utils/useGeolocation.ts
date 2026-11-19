@@ -1,4 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+
+/** No GPS update for this long while watching: restart the watch (phones sometimes stall it). */
+const STALE_RESTART_MS = 15_000;
 
 export interface GeoPosition {
   latitude: number | null;
@@ -21,6 +24,29 @@ export function useGeolocation(watch: boolean = true) {
   });
   // Bumped to restart watching (e.g. after the player allows location in settings)
   const [attempt, setAttempt] = useState(0);
+  // When the browser last delivered a position (or the watch was (re)started)
+  const lastUpdateRef = useRef(Date.now());
+
+  // Watchdog: some phones (iPhones especially) silently stop sending updates to a page,
+  // e.g. after it was in the background or the camera started. Restart the watch when
+  // updates stop, and when the page comes back to the foreground with an old fix.
+  useEffect(() => {
+    if (!watch) return;
+    const restartIfStale = (maxAgeMs: number) => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastUpdateRef.current > maxAgeMs) {
+        lastUpdateRef.current = Date.now();
+        setAttempt((a) => a + 1);
+      }
+    };
+    const timer = setInterval(() => restartIfStale(STALE_RESTART_MS), 5000);
+    const onVisible = () => restartIfStale(5000);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [watch]);
 
   // If the browser can tell us, restart as soon as location is allowed again
   useEffect(() => {
@@ -47,7 +73,9 @@ export function useGeolocation(watch: boolean = true) {
       return;
     }
 
+    lastUpdateRef.current = Date.now();
     const handleSuccess = (pos: GeolocationPosition) => {
+      lastUpdateRef.current = Date.now();
       setPosition({
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,

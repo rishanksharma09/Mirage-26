@@ -1,14 +1,18 @@
 import { LogOut } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { PageTransition, PageHeader } from '../components/ui/shared';
+import { ScanProgress, getScanProgress } from '../components/ScanProgress';
 
 export function TeamPage() {
-  const { team, logout, myRank, members: registered, player } = useGame();
+  const { team, logout, myRank, members: registered, player, securityScan } = useGame();
 
   if (!team) return null;
 
+  const scan = getScanProgress(team, player?.email);
+  const scanRunning = securityScan.active;
   const members = registered.map((m) => ({
     name: m.email,
+    scanned: scan.checkins.includes(m.email.toLowerCase()),
     role: m.email === player?.email ? (m.isLeader ? 'Team Lead (you)' : 'You') : m.isLeader ? 'Team Lead' : 'Member',
   }));
 
@@ -71,6 +75,9 @@ export function TeamPage() {
               <span className="stamp !rotate-[-6deg] text-alarm text-lg">PENDING</span>
             )}
           </div>
+          {scanRunning && (
+            <ScanProgress scanned={scan.scanned} required={scan.required} meScanned={scan.meScanned} tone="paper" />
+          )}
         </div>
 
         {/* 2. Roster */}
@@ -90,6 +97,11 @@ export function TeamPage() {
                   <div className="text-xs font-bold break-all">{m.name}</div>
                   <div className="text-[10px] uppercase tracking-[0.15em] text-mirage-textMuted">{m.role}</div>
                 </div>
+                {scanRunning && m.scanned && (
+                  <span className="ml-auto shrink-0 text-[9px] font-bold tracking-[0.15em] px-1.5 py-0.5 bg-mirage-success/20 text-mirage-success">
+                    SCANNED
+                  </span>
+                )}
               </li>
             ))}
           </ul>

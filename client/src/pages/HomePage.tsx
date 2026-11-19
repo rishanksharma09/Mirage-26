@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Zap, Navigation, ShieldAlert, Bell, Flame, Camera, Lock } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import { ScanProgress, getScanProgress } from '../components/ScanProgress';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
 import { formatTime, PageTransition } from '../components/ui/shared';
 import { Directives } from '../components/Directives';
@@ -30,6 +31,7 @@ export function HomePage() {
     notifications,
     openNotificationPanel,
     totalTargets,
+    player,
   } = useGame();
 
   // Countdown from the official clock, using server time (corrects a phone clock that is off)
@@ -111,6 +113,7 @@ export function HomePage() {
     gameStatus === 'ended' ? 100 : gameStatus === 'running' ? Math.min(100, Math.max(0, ((totalMs - timeRemaining) / totalMs) * 100)) : 0;
 
   const scanPending = securityScan.active && !team.securityScanCleared;
+  const scanProgress = getScanProgress(team, player?.email);
 
   return (
     <PageTransition>
@@ -322,9 +325,21 @@ export function HomePage() {
                   </span>
                 </div>
                 <p className="font-type text-[13px] leading-snug">
-                  Guards are checking IDs. Go to <strong className="font-bold">{securityScan.designatedLocationName}</strong>, open
-                  your camera and find the security scanner there before the deadline.
+                  {scanProgress.meScanned ? (
+                    <>
+                      You are scanned. {scanProgress.required - scanProgress.scanned} more crew member
+                      {scanProgress.required - scanProgress.scanned === 1 ? '' : 's'} must go to{' '}
+                      <strong className="font-bold">{securityScan.designatedLocationName}</strong> and scan before the deadline.
+                    </>
+                  ) : (
+                    <>
+                      Guards are checking IDs. {scanProgress.required} of your crew must each go to{' '}
+                      <strong className="font-bold">{securityScan.designatedLocationName}</strong>, open the camera and scan at
+                      the security scanner before the deadline.
+                    </>
+                  )}
                 </p>
+                <ScanProgress scanned={scanProgress.scanned} required={scanProgress.required} meScanned={scanProgress.meScanned} />
                 {/* Distance to the (publicly announced) checkpoint */}
                 <div className="text-[11px] bg-black/25 px-2.5 py-2">
                   {scanDistance === null ? (
