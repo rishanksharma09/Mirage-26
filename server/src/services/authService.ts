@@ -113,12 +113,16 @@ export async function findPortalTeamByEmail(email: string): Promise<PortalTeam> 
       [email.toLowerCase(), eventId]
     );
     rows = res.rows;
-  } catch {
+  } catch (err) {
+    console.error('[Auth] Registration lookup failed:', (err as Error).message);
     throw new AuthError(503, 'Registration database is unavailable. Please try again shortly.');
   }
 
   if (rows.length === 0) {
-    throw new AuthError(403, `${email} is not registered for MIRAGE. Sign in with the email you registered with.`);
+    throw new AuthError(
+      403,
+      'Login will open on game day. Make sure to register yourself.'
+    );
   }
 
   const teamIds = new Set(rows.map((r) => r.team_id).filter(Boolean));
