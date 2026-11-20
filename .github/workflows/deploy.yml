@@ -1,0 +1,48 @@
+name: Deploy to EC2 (Production)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: # Allows manual trigger button from GitHub Actions UI
+
+jobs:
+  deploy:
+    name: Build & Deploy to EC2
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          ENV_PROD_SECRET: ${{ secrets.ENV_PROD }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: ENV_PROD_SECRET
+          script_stop: true
+          script: |
+            cd ${{ secrets.TARGET_DIR || '/home/ubuntu/mirage-backend/Mirage-26' }}
+            
+            echo " Fetching latest code..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            # Update .env.prod if passed from GitHub Secrets, otherwise ensure it exists on EC2
+            if [ -n "$ENV_PROD_SECRET" ]; then
+              echo "$ENV_PROD_SECRET" > .env.prod
+              chmod 600 .env.prod
+              echo " .env.prod updated from GitHub Secrets."
+            elif [ ! -f .env.prod ]; then
+              echo " Error: .env.prod not found in target directory!"
+              exit 1
+            fi
+
+            echo " Rebuilding and starting Docker Compose stack..."
+            docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build --remove-orphans
+
+            echo " Cleaning up unused Docker images..."
+            docker image prune -f
+
+            echo " Deployment complete. Running containers:"
+            docker compose -f docker-compose.prod.yml ps
