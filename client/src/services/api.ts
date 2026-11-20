@@ -110,9 +110,12 @@ export async function collectTarget(
   answer: string,
   accuracy?: number
 ): Promise<CollectionResult> {
+  // Give up after 15 s on a bad connection instead of leaving the player on "Submitting…"
+  // forever (the caller reports a network error; a teammate-style update follows if it did land)
   const res = await authFetch('/objects/collect', {
     method: 'POST',
     body: JSON.stringify({ targetId, latitude, longitude, answer, accuracy }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(15_000) : undefined,
   });
   if (res.status === 401) return { success: false, message: 'Session expired. Please sign in again.' };
   const data: CollectionResult = await res.json().catch(() => ({

@@ -37,6 +37,7 @@ import { calculateDistanceMeters } from '../utils/useGeolocation';
 type Phase = 'starting' | 'blocked' | 'error' | 'searching' | 'locating' | 'placed' | 'question' | 'success';
 
 const AUTO_CONTINUE_MS = 2500;
+const EMPTY_IDS: string[] = [];
 /** How long a power-up / security alert stays on the camera screen. */
 const CAMERA_ALERT_MS = 10_000;
 const GHOST_CLICK_MS = 600;
@@ -105,6 +106,7 @@ export function ARDiscovery() {
   // Each crew member is scanned once; the team is cleared when enough members are scanned
   const myScan = getScanProgress(team, player?.email);
   const scannerInRange = securityScan.active && !myScan.cleared && !myScan.meScanned && !!securityNearby.scan;
+  const collectedIds = team?.collectedTargetIds ?? EMPTY_IDS;
   const candidate: Subject | null = useMemo(() => {
     if (practice) return PRACTICE_SUBJECT;
     if (scannerInRange) {
@@ -123,7 +125,8 @@ export function ARDiscovery() {
         ),
       };
     }
-    if (nearbyTarget) {
+    // Never an object the team already has (a late server reply can still name it)
+    if (nearbyTarget && !collectedIds.includes(nearbyTarget.id)) {
       return {
         key: `object:${nearbyTarget.id}`,
         kind: 'object',
@@ -136,7 +139,7 @@ export function ARDiscovery() {
       };
     }
     return null;
-  }, [practice, scannerInRange, securityScan.id, securityQuestion, nearbyTarget]);
+  }, [practice, scannerInRange, securityScan.id, securityQuestion, nearbyTarget, collectedIds]);
   const cameraOpen = gameCameraOpen || practice;
 
   const sceneRef = useRef<HTMLDivElement>(null);
@@ -149,6 +152,8 @@ export function ARDiscovery() {
   const [subject, setSubject] = useState<Subject | null>(null);
   const [userAnswer, setUserAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Set synchronously, so a double tap can't send the same answer twice before React re-renders
+  const submittingRef = useRef(false);
   const [answerError, setAnswerError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessInfo | null>(null);
   // Signal guidance while the object is hidden around the player
@@ -181,6 +186,8 @@ export function ARDiscovery() {
   /** Drop whatever is shown and keep searching. */
   const backToSearching = useCallback(() => {
     cameraRef.current?.clear();
+    submittingRef.current = false;
+    setSubmitting(false);
     setSubject(null);
     setUserAnswer('');
     setAnswerError(null);
@@ -198,6 +205,8 @@ export function ARDiscovery() {
   const openQuestionRef = useRef<() => void>(() => {});
   const start = useCallback(async () => {
     stopCamera();
+    submittingRef.current = false;
+    setSubmitting(false);
     setSubject(null);
     setSuccess(null);
     setPhase('starting');
@@ -251,25 +260,32 @@ export function ARDiscovery() {
   }, [phase, subject, candidate, logDebug]);
 
   // ── What was shown is no longer valid (teammate collected it, scan ended / cleared) ──
+  // Not while this phone's own answer is being submitted: the server pushes the team's new
+  // state (object collected / crew cleared) and that push can arrive before the answer's own
+  // reply. Dropping the object then would hide the success card and leave the camera stuck.
+  // If the answer fails (e.g. a teammate really did collect it first) this re-runs afterwards.
   useEffect(() => {
-    if (!subject || phase === 'success' || subject.kind === 'practice') return;
+    if (!subject || submitting || phase === 'success' || subject.kind === 'practice') return;
     const gone =
       subject.kind === 'object'
         ? !!subject.target && !!team?.collectedTargetIds.includes(subject.target.id)
         : !securityScan.active || myScan.cleared || myScan.meScanned;
     if (gone) backToSearching();
-  }, [subject, phase, team?.collectedTargetIds, myScan.cleared, myScan.meScanned, securityScan.active, backToSearching]);
+  }, [subject, submitting, phase, team?.collectedTargetIds, myScan.cleared, myScan.meScanned, securityScan.active, backToSearching]);
 
   // ── Submitting (answer or check-in) ────────────────────────────────
   const submit = useCallback(
     async (answer: string) => {
       const current = subjectRef.current;
-      if (!current || submitting) return;
+      // A second tap while the first answer is on its way is ignored
+      if (!current || submittingRef.current) return;
+      submittingRef.current = true;
       setSubmitting(true);
       setAnswerError(null);
 
       if (current.kind === 'practice') {
         setSubmitting(false);
+        submittingRef.current = false;
         if (!PRACTICE_ANSWERS.includes(answer.toLowerCase().replace(/\s+/g, ''))) {
           return setAnswerError('Not quite. Type "GTA" to finish the practice.');
         }
@@ -282,6 +298,7 @@ export function ARDiscovery() {
       } else if (current.kind === 'object' && current.target) {
         const result = await collectTarget(current.target.id, answer);
         setSubmitting(false);
+        submittingRef.current = false;
         if (!result.success) return setAnswerError(result.message);
         const solved = result.clueCompleted ? 'That clue is solved. ' : 'Bonus find! Your other clues stay active. ';
         const next = result.newClue
@@ -298,6 +315,7 @@ export function ARDiscovery() {
       } else {
         const result = await submitSecurityAnswer(answer);
         setSubmitting(false);
+        submittingRef.current = false;
         if (!result.success) return setAnswerError(result.message);
         const p = result.progress;
         setSuccess(
@@ -319,7 +337,7 @@ export function ARDiscovery() {
       phaseRef.current = 'success';
       setPhase('success');
     },
-    [collectTarget, submitSecurityAnswer, submitting]
+    [collectTarget, submitSecurityAnswer]
   );
 
   // When the panel opened. The same touch that opens it is followed by the browser's own

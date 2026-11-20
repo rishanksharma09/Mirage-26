@@ -100,6 +100,13 @@ export function PageTransition({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Game length as an adjective: "3-hour", "2.5-hour" or "45-minute". */
+export function formatDurationAdjective(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes >= 60 && minutes % 30 === 0) return `${minutes / 60}-hour`;
+  return `${minutes}-minute`;
+}
+
 export function formatTime(ms: number): string {
   if (ms <= 0) return '00:00:00';
   const totalSeconds = Math.floor(ms / 1000);

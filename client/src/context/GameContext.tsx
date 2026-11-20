@@ -715,8 +715,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, [cameraOpen, checkNearby]);
 
+  // Never report an object the team already collected (a nearby reply sent just before the
+  // collection can arrive after it)
   const nearbyTarget =
-    simulatedTarget && !team?.collectedTargetIds.includes(simulatedTarget.id) ? simulatedTarget : serverNearby;
+    simulatedTarget && !team?.collectedTargetIds.includes(simulatedTarget.id)
+      ? simulatedTarget
+      : serverNearby && !team?.collectedTargetIds.includes(serverNearby.id)
+      ? serverNearby
+      : null;
 
   // The camera is only for the running game: close it when the game isn't running
   const gameRunning = gameClock?.status === 'running';
@@ -795,7 +801,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       ownCollectionsRef.current.add(targetId);
       result = await apiCollectTarget(targetId, position.latitude, position.longitude, answer, position.accuracy);
     } catch {
-      ownCollectionsRef.current.delete(targetId);
+      // Keep it marked as ours: the request may have reached the server before the connection
+      // dropped, and then the update that follows must not say "Teammate secured an object".
       return { success: false, message: 'Network error. Check your connection and try again.' };
     }
 

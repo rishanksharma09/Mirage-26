@@ -3,7 +3,7 @@ import { Zap, Navigation, ShieldAlert, Bell, Flame, Camera, Lock } from 'lucide-
 import { useGame } from '../context/GameContext';
 import { ScanProgress, getScanProgress } from '../components/ScanProgress';
 import { calculateDistanceMeters } from '../utils/useGeolocation';
-import { formatTime, PageTransition } from '../components/ui/shared';
+import { formatTime, PageTransition, formatDurationAdjective } from '../components/ui/shared';
 import { Directives } from '../components/Directives';
 
 export function HomePage() {
@@ -172,7 +172,7 @@ export function HomePage() {
                 ? 'VAULT SEALED'
                 : 'AWAITING GO SIGNAL'}
             </span>
-            <span className="label">{Math.round(totalMs / 60_000)} MIN HEIST</span>
+            <span className="label">{formatDurationAdjective(totalMs).toUpperCase()} HEIST</span>
           </div>
 
           <div

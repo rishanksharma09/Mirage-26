@@ -1,4 +1,5 @@
 import { useGame } from '../context/GameContext';
+import { formatDurationAdjective } from './ui/shared';
 
 /** How the game is played. Shown on the How to Play tab and on the Brief page before the start. */
 export function Directives({ title = 'OPERATIONAL DIRECTIVES' }: { title?: string }) {
@@ -7,7 +8,7 @@ export function Directives({ title = 'OPERATIONAL DIRECTIVES' }: { title?: strin
 
   const items = [
     {
-      title: `${Math.round(totalMs / 60_000)}-minute heist.`,
+      title: `${formatDurationAdjective(totalMs)} heist.`,
       text: 'Crews race to secure as many campus objects as possible before the vault closes. Highest loot wins.',
     },
     {

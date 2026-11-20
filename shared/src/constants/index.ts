@@ -3,9 +3,9 @@
  */
 
 export const GAME_CONSTANTS = {
-  // Game Duration (150 minutes / 2.5 hours)
-  TOTAL_DURATION_MINUTES: 150,
-  FINAL_WARNING_MINUTES: 145,
+  // Game Duration (180 minutes / 3 hours)
+  TOTAL_DURATION_MINUTES: 180,
+  FINAL_WARNING_MINUTES: 175,
 
   // GPS & Geofencing
   GEOFENCE: {

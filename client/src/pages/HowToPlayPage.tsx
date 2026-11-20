@@ -54,6 +54,21 @@ export function HowToPlayPage() {
           </p>
         </section>
 
+        {/* Practice: try the camera with a demo object, any time, no points */}
+        <section className="paper relative p-4 pt-5 space-y-3 -rotate-[0.6deg]">
+          <span className="tape" aria-hidden="true" />
+          <div className="label !tracking-[0.2em] font-bold">TRY IT NOW</div>
+          <h2 className="font-display text-[26px] leading-none uppercase">Practice with the camera</h2>
+          <p className="font-type text-[13px] leading-snug text-ink-muted">
+            A practice GTA VI disc hides around you. Open the camera, turn around slowly until it appears, tap it and
+            answer its question. No points, works anywhere, any time.
+          </p>
+          <button onClick={openPracticeCamera} className="btn btn-ink w-full">
+            <Camera className="w-4 h-4" />
+            <span>TEST AR CAMERA</span>
+          </button>
+        </section>
+
         {/* How finding an object works */}
         <section className="space-y-2">
           <h2 className="label !text-mirage-accent font-bold">HOW TO FIND AN OBJECT</h2>
@@ -73,20 +88,7 @@ export function HowToPlayPage() {
           </ol>
         </section>
 
-        {/* Practice: try the camera with a demo object, any time, no points */}
-        <section className="paper relative p-4 pt-5 space-y-3 -rotate-[0.6deg]">
-          <span className="tape" aria-hidden="true" />
-          <div className="label !tracking-[0.2em] font-bold">TRY IT NOW</div>
-          <h2 className="font-display text-[26px] leading-none uppercase">Practice with the camera</h2>
-          <p className="font-type text-[13px] leading-snug text-ink-muted">
-            A practice GTA VI disc hides around you. Open the camera, turn around slowly until it appears, tap it and
-            answer its question. No points, works anywhere, any time.
-          </p>
-          <button onClick={openPracticeCamera} className="btn btn-ink w-full">
-            <Camera className="w-4 h-4" />
-            <span>TEST AR CAMERA</span>
-          </button>
-        </section>
+        <Directives title="THE RULES" />
 
         {/* Tips */}
         <section className="bg-mirage-surface border border-mirage-border p-4 space-y-2.5">
@@ -102,8 +104,6 @@ export function HowToPlayPage() {
             ))}
           </ul>
         </section>
-
-        <Directives title="THE RULES" />
       </div>
     </PageTransition>
   );

@@ -8,20 +8,6 @@ const NO_HINT = 'No hint for this one. Explore the campus!';
 // Slight, stable tilt per card so the board looks pinned by hand
 const TILTS = ['-rotate-1', 'rotate-[0.8deg]', '-rotate-[0.6deg]', 'rotate-[0.4deg]'];
 
-function ClueOrigin({ clue }: { clue: ClueView }) {
-  return (
-    <span>
-      {clue.source ? (
-        <>
-          From <strong className="font-bold">{clue.source.model?.name}</strong>
-        </>
-      ) : (
-        'Starting lead'
-      )}
-    </span>
-  );
-}
-
 /**
  * An active clue shows only the location hint. The place's name and the object's
  * question stay hidden: the question appears when the team finds the object with the camera.
@@ -39,17 +25,6 @@ function ActiveClueCard({ clue, index }: { clue: ClueView; index: number }) {
       </div>
 
       <p className="font-type text-[17px] leading-[1.35] text-ink">{hint.hint || NO_HINT}</p>
-
-      <div className="pt-2 border-t border-dashed border-paper-line flex items-center justify-between gap-2 text-[10px] tracking-[0.1em] uppercase text-ink-muted">
-        <ClueOrigin clue={clue} />
-        <span className="text-right">
-          Target: <strong className="font-bold text-ink">{hint.modelName}</strong>
-        </span>
-      </div>
-      <div className="text-[11px] text-ink-muted">
-        <strong className="text-ink">Next step:</strong> work out the place and head there with your camera open (OPEN CAMERA on the Brief
-        page). Keep it open on the way: you can find other objects by chance.
-      </div>
     </article>
   );
 }
@@ -67,8 +42,7 @@ function CollectedClueCard({ clue }: { clue: ClueView }) {
       <p className="font-type text-[13px] text-ink-muted line-clamp-2 line-through decoration-paper-line pr-16">
         {hint.hint || NO_HINT}
       </p>
-      <div className="text-[10px] uppercase tracking-[0.1em] text-ink-muted flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-paper-line">
-        <ClueOrigin clue={clue} />
+      <div className="text-[10px] uppercase tracking-[0.1em] text-ink-muted pt-1.5 border-t border-dashed border-paper-line">
         <span>
           Captured: <strong className="font-bold text-ink">{hint.modelName}</strong>
         </span>
