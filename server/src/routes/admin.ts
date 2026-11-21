@@ -31,6 +31,7 @@ import {
   listRegisteredTeams,
   saveRegisteredTeam,
   removeRegisteredTeam,
+  importTeamsFromCsv,
   RegistrationError,
 } from '../services/registrationService.js';
 
@@ -165,6 +166,22 @@ adminRouter.post('/registrations', async (req: Request, res: Response) => {
     res.json({ success: true, team });
   } catch (error) {
     registrationFailure(res, error, 'Could not add the team.');
+  }
+});
+
+/** POST /api/admin/registrations/import-csv { csvText: string } — batch import/update teams from CSV. */
+adminRouter.post('/registrations/import-csv', async (req: Request, res: Response) => {
+  const csvText = req.body?.csvText;
+  if (typeof csvText !== 'string' || !csvText.trim()) {
+    res.status(400).json({ success: false, error: 'CSV content is required.' });
+    return;
+  }
+  try {
+    const result = await importTeamsFromCsv(csvText);
+    await markLeaderboardDirty();
+    res.json({ success: true, ...result });
+  } catch (error) {
+    registrationFailure(res, error, 'Failed to import CSV registrations.');
   }
 });
 

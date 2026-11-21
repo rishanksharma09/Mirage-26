@@ -1,10 +1,12 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { UserPlus, Pencil, Trash2, Crown, Search } from 'lucide-react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { UserPlus, Pencil, Trash2, Crown, Search, Upload, FileText, CheckCircle2, AlertCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   AdminAuthError,
+  CsvImportResult,
   RegisteredTeam,
   addRegisteredTeam,
   fetchRegisteredTeams,
+  importTeamsCsv,
   removeRegisteredTeam,
   updateRegisteredTeam,
 } from './adminApi';
@@ -40,6 +42,14 @@ export function RegistrationsPanel({ onChanged, onAuthError }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // CSV Import modal state
+  const [showImport, setShowImport] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<CsvImportResult | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
 
   const fail = useCallback(
     (err: unknown) => {
@@ -138,14 +148,68 @@ export function RegistrationsPanel({ onChanged, onAuthError }: Props) {
 
   const memberTotal = teams.reduce((n, t) => n + t.members.length, 0);
 
+  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === 'string') {
+        setCsvText(content);
+        setImportError(null);
+      }
+    };
+    reader.onerror = () => setImportError('Failed to read file.');
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleImportSubmit = async () => {
+    if (!csvText.trim()) {
+      setImportError('Please upload a file or paste CSV/TSV data.');
+      return;
+    }
+    setImportBusy(true);
+    setImportError(null);
+    try {
+      const res = await importTeamsCsv(csvText);
+      setImportResult(res);
+      await load();
+      onChanged();
+    } catch (err) {
+      if (err instanceof AdminAuthError) {
+        onAuthError();
+      } else {
+        setImportError((err as Error).message || 'Failed to import CSV');
+      }
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
   return (
     <Card
       title="Registered teams"
       icon={<UserPlus className="w-4 h-4 text-mirage-accent" />}
       right={
-        <span className="text-[10px] uppercase tracking-wider text-mirage-textMuted">
-          {teams.length} teams · {memberTotal} players
-        </span>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <span className="text-[10px] uppercase tracking-wider text-mirage-textMuted hidden sm:inline">
+            {teams.length} teams · {memberTotal} players
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setShowImport(true);
+              setImportResult(null);
+              setImportError(null);
+            }}
+            className="!py-1 !px-2.5 text-xs flex items-center gap-1.5 border border-mirage-border hover:border-mirage-accent"
+          >
+            <Upload className="w-3.5 h-3.5 text-mirage-accent" />
+            Import CSV
+          </Button>
+        </div>
       }
     >
       <div className="grid md:grid-cols-2 gap-4 items-start">
@@ -250,6 +314,164 @@ export function RegistrationsPanel({ onChanged, onAuthError }: Props) {
           </div>
         </div>
       </div>
+
+      {/* CSV Import Modal */}
+      {showImport && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-2xl bg-mirage-surface border border-mirage-border rounded-2xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-mirage-accent" />
+                <h3 className="text-sm font-bold uppercase tracking-wider text-mirage-text">Import Teams from CSV / TSV</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImport(false)}
+                className="p-1.5 rounded-lg text-mirage-textMuted hover:text-white hover:bg-mirage-bg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-mirage-textMuted leading-relaxed">
+              Upload a <code className="text-mirage-accent font-mono">.csv</code> / <code className="text-mirage-accent font-mono">.tsv</code> file or paste rows copied directly from Google Sheets / Excel.
+              <br />
+              • If a team is not in the DB, it will be created with its members.
+              <br />
+              • If a team already exists, only new members will be appended (existing members are preserved).
+            </p>
+
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-mirage-bg border border-mirage-border hover:border-mirage-accent text-xs font-medium text-mirage-text transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-mirage-accent" />
+                  Choose File (.csv, .tsv, .txt)
+                  <input type="file" accept=".csv,.tsv,.txt" onChange={handleFileUpload} className="hidden" />
+                </label>
+                {csvText && (
+                  <span className="text-[11px] text-mirage-textMuted">
+                    Data loaded ({csvText.split('\n').filter((l) => l.trim()).length} lines)
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                className={`${inputClass} min-h-[160px] font-mono text-xs`}
+                value={csvText}
+                onChange={(e) => {
+                  setCsvText(e.target.value);
+                  setImportError(null);
+                }}
+                placeholder="Paste tab-separated or comma-separated registrations here...&#10;e.g.&#10;Name&#9;Phone&#9;Email&#9;College&#9;Event&#9;Team&#9;Team Invite Code...&#10;John&#9;9999999999&#9;john@thapar.edu&#9;TIET&#9;Mirage&#9;Alpha&#9;ABC123"
+                spellCheck={false}
+              />
+            </div>
+
+            {importError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-400 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="break-all">{importError}</span>
+              </div>
+            )}
+
+            {importResult && (
+              <div className="space-y-2 p-3.5 rounded-xl bg-mirage-bg border border-mirage-border text-xs">
+                <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Import completed!
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
+                  <div className="p-2 rounded-lg bg-mirage-surface border border-mirage-border">
+                    <div className="text-base font-bold text-mirage-accent">{importResult.teamsCreated}</div>
+                    <div className="text-[10px] text-mirage-textMuted uppercase">Teams Created</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-mirage-surface border border-mirage-border">
+                    <div className="text-base font-bold text-emerald-400">{importResult.teamsUpdated}</div>
+                    <div className="text-[10px] text-mirage-textMuted uppercase">Teams Updated</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-mirage-surface border border-mirage-border">
+                    <div className="text-base font-bold text-cyan-400">{importResult.membersAdded}</div>
+                    <div className="text-[10px] text-mirage-textMuted uppercase">New Members</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-mirage-surface border border-mirage-border">
+                    <div className="text-base font-bold text-mirage-textMuted">{importResult.teamsUnchanged}</div>
+                    <div className="text-[10px] text-mirage-textMuted uppercase">Unchanged</div>
+                  </div>
+                </div>
+
+                {importResult.errors.length > 0 && (
+                  <div className="mt-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1">
+                    <div className="font-semibold flex items-center gap-1.5 text-[11px]">
+                      <AlertCircle className="w-3.5 h-3.5" /> Warnings / Ignored rows:
+                    </div>
+                    <ul className="list-disc list-inside space-y-0.5 text-[11px] max-h-24 overflow-y-auto">
+                      {importResult.errors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {importResult.details.length > 0 && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowDetails(!showDetails)}
+                      className="text-[11px] text-mirage-textMuted hover:text-white flex items-center gap-1"
+                    >
+                      {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      {showDetails ? 'Hide' : 'Show'} team breakdown ({importResult.details.length})
+                    </button>
+                    {showDetails && (
+                      <div className="mt-2 max-h-40 overflow-y-auto space-y-1 pr-1 font-mono text-[11px]">
+                        {importResult.details.map((d, i) => (
+                          <div key={i} className="p-1.5 rounded bg-mirage-surface border border-mirage-border flex justify-between items-center">
+                            <span className="font-sans font-medium text-mirage-text truncate max-w-[200px]">{d.teamName}</span>
+                            <span className="text-[10px]">
+                              {d.action === 'created' && (
+                                <span className="text-mirage-accent">Created ({d.totalMembers} members)</span>
+                              )}
+                              {d.action === 'updated' && (
+                                <span className="text-emerald-400">+{d.addedMembers.length} member(s) (total {d.totalMembers})</span>
+                              )}
+                              {d.action === 'unchanged' && (
+                                <span className="text-mirage-textMuted">Unchanged ({d.totalMembers} members)</span>
+                              )}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-mirage-border">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setShowImport(false);
+                  setCsvText('');
+                  setImportResult(null);
+                  setImportError(null);
+                }}
+                disabled={importBusy}
+              >
+                {importResult ? 'Close' : 'Cancel'}
+              </Button>
+              <Button
+                type="button"
+                onClick={handleImportSubmit}
+                disabled={importBusy || !csvText.trim()}
+              >
+                {importBusy ? 'Importing…' : 'Import & Merge Teams'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

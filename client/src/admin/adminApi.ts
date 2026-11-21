@@ -226,3 +226,26 @@ export async function updateRegisteredTeam(teamId: string, input: SaveTeamInput)
 export async function removeRegisteredTeam(teamId: string): Promise<void> {
   await adminFetch(`/registrations/${encodeURIComponent(teamId)}`, { method: 'DELETE' });
 }
+
+export interface CsvImportDetail {
+  teamName: string;
+  action: 'created' | 'updated' | 'unchanged';
+  addedMembers: string[];
+  totalMembers: number;
+}
+
+export interface CsvImportResult {
+  teamsCreated: number;
+  teamsUpdated: number;
+  membersAdded: number;
+  teamsUnchanged: number;
+  details: CsvImportDetail[];
+  errors: string[];
+}
+
+export async function importTeamsCsv(csvText: string): Promise<CsvImportResult> {
+  return adminFetch<CsvImportResult>('/registrations/import-csv', {
+    method: 'POST',
+    body: JSON.stringify({ csvText }),
+  });
+}
