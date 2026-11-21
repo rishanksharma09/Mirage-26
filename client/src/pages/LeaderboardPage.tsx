@@ -51,7 +51,7 @@ export function LeaderboardPage() {
               Leaderboard Hidden
             </h2>
             <p className="font-type text-[14px] text-mirage-textSecondary leading-relaxed max-w-xs">
-              The organisers haven't revealed the leaderboard yet.
+              
             </p>
           </div>
           <div className="paper p-5 space-y-2 text-center rotate-[0.5deg] max-w-sm">
