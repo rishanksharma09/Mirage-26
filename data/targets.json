@@ -2,8 +2,8 @@
   {
     "id": "target_01",
     "location": "Just Foods",
-    "question": "I speak without a mouth and hear without ears. I have no body but I come alive with wind",
-    "answer": "Echo",
+    "question": "What is the scientific name for the fear of long words?",
+    "answer": "hippopotomonstrosesquippedaliophobia",
     "latitude": 30.3530065,
     "longitude": 76.3649788,
     "radiusMeters": 20,
@@ -18,11 +18,11 @@
   },
   {
     "id": "target_02",
-    "location": "Hockey Ground",
-    "question": "I have an audience but no film. A stage but no curtain. A mic but often no signal. What am I?",
-    "answer": "Open Air Theatre",
-    "latitude": 30.355107,
-    "longitude": 76.3633803,
+    "location": "Mechanical Workshop",
+    "question": "What has cities but no houses, forests but no trees, and water but no fish?",
+    "answer": "Map",
+    "latitude": 30.3545388,
+    "longitude": 76.3709719,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
@@ -31,13 +31,13 @@
       "path": "/models/uncommon/pokeball.glb",
       "scale": 1
     },
-    "hint": "Badal pe paao hain"
+    "hint": "neela coat aur shoes pehen ke aayo"
   },
   {
     "id": "target_03",
-    "location": "Volley Ball",
-    "question": "In C, what is the output of: printf(\"%d\", 2 + 3 * 2); ?",
-    "answer": "8",
+    "location": "Volleyball Ground",
+    "question": "What is the name of Harry Potter`s owl?",
+    "answer": "Hedwig",
     "latitude": 30.3554702,
     "longitude": 76.3654865,
     "radiusMeters": 20,
@@ -48,15 +48,15 @@
       "path": "/models/common/headphones.glb",
       "scale": 1
     },
-    "hint": ""
+    "hint": "Smash, serve aur spike"
   },
   {
     "id": "target_04",
     "location": "OAT",
-    "question": "What English word, when reversed, gives another common English word? Hint: One means to plunder, the other is an implement. (4 letters)",
-    "answer": "LOOT → TOOL",
-    "latitude": 30.3535847,
-    "longitude": 76.3633212,
+    "question": "Which social media platform was originally called music.ly ?",
+    "answer": "Tiktok",
+    "latitude": 30.3546158,
+    "longitude": 76.3626971,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -86,11 +86,11 @@
   },
   {
     "id": "target_06",
-    "location": "Main Gate 2",
+    "location": "RND gate",
     "question": "I grow in dirt but I'm not a plant. I'm soft but not a pillow. Walk on me and I won't complain. What am I?",
     "answer": "Grass",
-    "latitude": 30.3560135,
-    "longitude": 76.3724057,
+    "latitude": 30.3558601,
+    "longitude": 76.3726910,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -99,15 +99,15 @@
       "path": "/models/common/mcdonal_s_happy_meal.glb",
       "scale": 1
     },
-    "hint": "Can I get some fruits please?"
+    "hint": "kya sundar gate hai"
   },
   {
     "id": "target_07",
-    "location": "Hostel M",
-    "question": "What is 0 * (1 * 2 * 3 * 4 * 5 * 6 * 7 * 8 * 9)? No calculator needed, genius.",
+    "location": "Library chowk",
+    "question": "What is the sum of all the integers from -9 to 9?",
     "answer": "0",
-    "latitude": 30.3533146,
-    "longitude": 76.3611196,
+    "latitude": 30.3541428,
+    "longitude": 76.3699919,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -116,15 +116,15 @@
       "path": "/models/common/yellow_rubber_duck.glb",
       "scale": 1
     },
-    "hint": "Skywalk 2.0"
+    "hint": "Artist reveal"
   },
   {
     "id": "target_08",
     "location": "LP Lawn",
-    "question": "Name the sport where scoring zero is called a 'duck' and the ground is called a 'pitch.'",
-    "answer": "Cricket",
-    "latitude": 30.3548092,
-    "longitude": 76.3681415,
+    "question": "Which number has same number of letter as its value?(in numerical)",
+    "answer": "4",
+    "latitude": 30.3551809,
+    "longitude": 76.3684454,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
@@ -133,15 +133,15 @@
       "path": "/models/uncommon/camera.glb",
       "scale": 1
     },
-    "hint": "Neon Race"
+    "hint": "5-6 red pillars jiska significance kisi ko nahi pata"
   },
   {
     "id": "target_09",
-    "location": "E Block Hostel M",
-    "question": "A child has 7 balloons. She gives away half after popping one. How many does she have left?",
-    "answer": "3",
-    "latitude": 30.353372,
-    "longitude": 76.3591026,
+    "location": "Hostel M",
+    "question": "What is the fictional African country in Black Panther?",
+    "answer": "Wakanda",
+    "latitude": 30.3530781,
+    "longitude": 76.3604486,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -150,13 +150,13 @@
       "path": "/models/common/shampoo.glb",
       "scale": 1
     },
-    "hint": "Hotel -  Wing V"
+    "hint": "Skywalk 2.0"
   },
   {
     "id": "target_10",
     "location": "AS1",
-    "question": "I cut without a blade and join without glue. Engineers fear me and love me too. I'm powered by a program, not a hand. What am I?",
-    "answer": "CNC Machine",
+    "question": "What is Chandler`s middle name in FRIENDS?",
+    "answer": "Muriel",
     "latitude": 30.3551617,
     "longitude": 76.3690992,
     "radiusMeters": 20,
@@ -167,13 +167,13 @@
       "path": "/models/common/headphones.glb",
       "scale": 1
     },
-    "hint": "1 Boys ka 2 Girls ka"
+    "hint": "library jahan awaaz karna allowed hai"
   },
   {
     "id": "target_11",
     "location": "Children Park",
-    "question": "Which Indian author wrote 'The White Tiger' and won the Booker Prize?",
-    "answer": "Aravind Adiga",
+    "question": "Complete the phrase from HIMYM : Have you met .....?",
+    "answer": "Ted",
     "latitude": 30.3575966,
     "longitude": 76.369736,
     "radiusMeters": 20,
@@ -188,7 +188,7 @@
   },
   {
     "id": "target_12",
-    "location": "Library Store",
+    "location": "Waterbody Cafe",
     "question": "In Dil Chahta Hai, the iconic trio goes on a road trip. Name the coastal Indian state they visit.",
     "answer": "Goa",
     "latitude": 30.3549806,
@@ -201,15 +201,15 @@
       "path": "/models/common/monster_energy_drink.glb",
       "scale": 1
     },
-    "hint": "ABC"
+    "hint": "Class ke baad ka grilled corn sandwich"
   },
   {
     "id": "target_13",
     "location": "Agira",
-    "question": "The blood type of 28% of Indians. Also your GPA goal. What is it?",
-    "answer": "A",
-    "latitude": 30.3516632,
-    "longitude": 76.364487,
+    "question": "What is the name of Marshal and Lily`s first child in How I Met Your Mother?",
+    "answer": "Marvin",
+    "latitude": 30.3513327,
+    "longitude": 76.3648983,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -222,20 +222,20 @@
   },
   {
     "id": "target_14",
-    "location": "Forest",
-    "question": "In machine learning, what is the term for when a model performs great on training data but fails on new data?",
-    "answer": "Overfitting",
-    "latitude": 30.3575937,
-    "longitude": 76.3721171,
+    "location": "Philosopher Walk",
+    "question": "What is the catch phrase used in The Diary of a Wimpy Kid?",
+    "answer": "Zooweemama",
+    "latitude": 30.3560661,
+    "longitude": 76.3702114,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
     "model": {
-      "name": "Briefcase of Cash",
+      "name": "Cash",
       "path": "/models/uncommon/money.glb",
       "scale": 1
     },
-    "hint": "Jungle book"
+    "hint": "Wannabe OAT"
   },
   {
     "id": "target_15",
@@ -252,15 +252,15 @@
       "path": "/models/common/heart_glasses.glb",
       "scale": 1
     },
-    "hint": "Env. Building"
+    "hint": "Thapar mein paryavaran ka adda"
   },
   {
     "id": "target_16",
     "location": "Girls' Hostel Cluster",
     "question": "The more you take, the more you leave behind",
     "answer": "Footsteps",
-    "latitude": 30.354512,
-    "longitude": 76.3672916,
+    "latitude": 30.3539967,
+    "longitude": 76.3672981,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -291,8 +291,8 @@
   {
     "id": "target_18",
     "location": "Vice Chancellor House",
-    "question": "Kurt Cobain's iconic band gave us 'Smells Like Teen Spirit.' Name the band.",
-    "answer": "Nirvana",
+    "question": "What is the insta username of vice chancellor of thapar?",
+    "answer": "pookienair2026",
     "latitude": 30.3574137,
     "longitude": 76.3707629,
     "radiusMeters": 20,
@@ -303,15 +303,15 @@
       "path": "/models/common/yellow_rubber_duck.glb",
       "scale": 1
     },
-    "hint": "White house of campus"
+    "hint": "White house of thapar "
   },
   {
     "id": "target_19",
-    "location": "Q Hostel Nirvana side gate",
+    "location": "T point",
     "question": "A triangle has angles in the ratio 1:2:3. What is the largest angle in degrees?",
     "answer": "90",
-    "latitude": 30.3529197,
-    "longitude": 76.3674097,
+    "latitude": 30.3522239,
+    "longitude": 76.3701029,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -320,15 +320,15 @@
       "path": "/models/common/shampoo.glb",
       "scale": 1
     },
-    "hint": "9-5 open"
+    "hint": "koi badi si building ban rahi hai"
   },
   {
     "id": "target_20",
-    "location": "Easter egg-2",
+    "location": "TSLAS",
     "question": "In FRIENDS, what was the name of Ross's first ex-wife who left him for another woman?",
     "answer": "Carol",
-    "latitude": 30.3569211,
-    "longitude": 76.3703606,
+    "latitude": 30.3560554,
+    "longitude": 76.3721252,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -337,15 +337,15 @@
       "path": "/models/common/heart_glasses.glb",
       "scale": 1
     },
-    "hint": "Least busy T point"
+    "hint": "Elon Musk di gaddi"
   },
   {
     "id": "target_21",
     "location": "FRG",
     "question": "I'm the element with atomic number 1. The most abundant in the universe. I power the sun. What am I?",
     "answer": "Hydrogen",
-    "latitude": 30.3545273,
-    "longitude": 76.3592011,
+    "latitude": 30.3545187,
+    "longitude": 76.3590563,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
@@ -354,13 +354,13 @@
       "path": "/models/uncommon/pokeball.glb",
       "scale": 1
     },
-    "hint": "Faculty house turned hostel"
+    "hint": "Faculty house Ji"
   },
   {
     "id": "target_22",
     "location": "H Block",
-    "question": "A batsman scores 100, 50, and 0 in three innings. What is their batting average across these three innings?",
-    "answer": "50",
+    "question": "How many birthday does an average person have?(in numerical)",
+    "answer": "1",
     "latitude": 30.35318,
     "longitude": 76.3730943,
     "radiusMeters": 20,
@@ -393,8 +393,8 @@
   {
     "id": "target_24",
     "location": "Sports Office",
-    "question": "I am always running but never get tired. I have a bed but never sleep. I have a mouth but never eat.",
-    "answer": "River",
+    "question": "What comes once in a minute, twice in a moment, but never in a thousand year?",
+    "answer": "M",
     "latitude": 30.3554738,
     "longitude": 76.3648085,
     "radiusMeters": 20,
@@ -410,8 +410,8 @@
   {
     "id": "target_25",
     "location": "TAN",
-    "question": "In trigonometry, what is the exact value of tan(45°)?",
-    "answer": "1",
+    "question": "What is the dot above i and j called?",
+    "answer": "Tittle",
     "latitude": 30.3538855,
     "longitude": 76.368416,
     "radiusMeters": 20,
@@ -422,11 +422,11 @@
       "path": "/models/uncommon/credit_card_hello_kitty.glb",
       "scale": 1
     },
-    "hint": "Aao betho kursi par, kursi boli chatter patter"
+    "hint": "iska 45 one hota hai"
   },
   {
     "id": "target_26",
-    "location": "Volleyball Court",
+    "location": "Synthetic Track",
     "question": "I shave every day, but my beard stays the same",
     "answer": "Barber",
     "latitude": 30.3555322,
@@ -439,7 +439,7 @@
       "path": "/models/rare/gauntlet.glb",
       "scale": 1.2
     },
-    "hint": "Punch the ball over the net"
+    "hint": "BHAAAAGOOO!!"
   },
   {
     "id": "target_27",
@@ -460,11 +460,11 @@
   },
   {
     "id": "target_28",
-    "location": "Bio-Practical Space",
+    "location": "CSED Backside lawn",
     "question": "If you invest ₹1000 at 10% simple interest per year for 2 years, what is the total amount at maturity?",
     "answer": "1200",
-    "latitude": 30.3569499,
-    "longitude": 76.3685278,
+    "latitude": 30.3556669,
+    "longitude": 76.3691733,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -473,15 +473,15 @@
       "path": "/models/common/yellow_rubber_duck.glb",
       "scale": 1
     },
-    "hint": "Engineering college mei medical?"
+    "hint": "CSED se niklo, Health Centre se pehle thodi greenery mein thehro."
   },
   {
     "id": "target_29",
     "location": "B Block",
     "question": "In the show Scam 1992, what was Harshad Mehta's most iconic quoted phrase that became a meme?",
     "answer": "Risk hai toh ishq hai",
-    "latitude": 30.35305258785167,
-    "longitude": 76.36995668914177,
+    "latitude": 30.3531101,
+    "longitude": 76.3703118,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -490,13 +490,13 @@
       "path": "/models/common/shampoo.glb",
       "scale": 1
     },
-    "hint": "Accountancy peaks here"
+    "hint": "Finance peaks here"
   },
   {
     "id": "target_30",
     "location": "Hostel K",
-    "question": "February has 28 days in a regular year. How many months in a year have at least 28 days?",
-    "answer": "12",
+    "question": "What is the genz term for disappearing from someone`s life without explanation?",
+    "answer": "Ghosting",
     "latitude": 30.356934,
     "longitude": 76.3636574,
     "radiusMeters": 20,
@@ -507,13 +507,13 @@
       "path": "/models/uncommon/camera.glb",
       "scale": 1
     },
-    "hint": "Hostel Kishore Kumar"
+    "hint": "Jungle ke paas wala hostel"
   },
   {
     "id": "target_31",
     "location": "Health Centre back garden",
-    "question": "The Great Pyramid of Giza is located in which country?",
-    "answer": "Egypt",
+    "question": "What do you call a relationship that is more than friendship but less than dating?",
+    "answer": "Situationship",
     "latitude": 30.3559738,
     "longitude": 76.3683524,
     "radiusMeters": 20,
@@ -541,7 +541,7 @@
       "path": "/models/common/monster_energy_drink.glb",
       "scale": 1
     },
-    "hint": "Aadha tuta hua hostel"
+    "hint": "Aadha hostel pichle saal tuta tha aadha ab tutega"
   },
   {
     "id": "target_33",
@@ -563,25 +563,25 @@
   {
     "id": "target_34",
     "location": "DOAA",
-    "question": "In binary, what is the decimal value of 1010?",
-    "answer": "10",
+    "question": "In decimal, what is the binary value of 19?",
+    "answer": "10011",
     "latitude": 30.3553798,
     "longitude": 76.3709131,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
     "model": {
-      "name": "Briefcase of Cash",
+      "name": "Cash",
       "path": "/models/uncommon/money.glb",
       "scale": 1
     },
-    "hint": "Permission plz"
+    "hint": "Permi lagwa lo"
   },
   {
     "id": "target_35",
     "location": "West Gate",
-    "question": "What is the only even prime number?",
-    "answer": "2",
+    "question": "In YJHD what is the real first name of Bunny?",
+    "answer": "Kabir",
     "latitude": 30.3526007,
     "longitude": 76.3596813,
     "radiusMeters": 20,
@@ -597,8 +597,8 @@
   {
     "id": "target_36",
     "location": "ECED",
-    "question": "In architecture, what is the triangular gable at the end of a pitched roof called ; also seen on Greek temples?",
-    "answer": "Pediment",
+    "question": "Which pokemon is famous for saying its own name?",
+    "answer": "Pikachu",
     "latitude": 30.3536529,
     "longitude": 76.3714765,
     "radiusMeters": 20,
@@ -613,11 +613,11 @@
   },
   {
     "id": "target_37",
-    "location": "Hostel D Mess",
-    "question": "The Indian Postal Service uses PIN codes. What does PIN stand for?",
-    "answer": "Postal Index Number",
-    "latitude": 30.3513933,
-    "longitude": 76.3598545,
+    "location": "Hostel D",
+    "question": "What is the name of Barney`s daughter in HIMYM?",
+    "answer": "Ellie",
+    "latitude": 30.3507332,
+    "longitude": 76.3605195,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -626,15 +626,15 @@
       "path": "/models/common/yellow_rubber_duck.glb",
       "scale": 1
     },
-    "hint": "Campus ke kone wali mess"
+    "hint": "Kone wala bada sa hostel"
   },
   {
     "id": "target_38",
-    "location": "Project and Real Estate",
+    "location": "Venture Lab",
     "question": "What is the sum of interior angles of a pentagon?",
     "answer": "540",
-    "latitude": 30.3564131,
-    "longitude": 76.3653564,
+    "latitude": 30.3561203,
+    "longitude": 76.3712522,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -643,15 +643,15 @@
       "path": "/models/common/shampoo.glb",
       "scale": 1
     },
-    "hint": "Campus thodne ki planning idhar hoti hai"
+    "hint": "Kaash mera bhi koi startup hota"
   },
   {
     "id": "target_39",
     "location": "Main Gate",
-    "question": "LPG is actually odourless. What chemical is added to give it that distinctive smell for safety detection?",
-    "answer": "Ethyl Mercaptan",
-    "latitude": 30.3526661,
-    "longitude": 76.3717126,
+    "question": "Jensen Huang had how many extra marital affairs?(in numerical)",
+    "answer": "3",
+    "latitude": 30.3521932,
+    "longitude": 76.3731552,
     "radiusMeters": 20,
     "rarity": "uncommon",
     "points": 175,
@@ -665,8 +665,8 @@
   {
     "id": "target_40",
     "location": "Polytechnic",
-    "question": "In Studio Ghibli's Spirited Away, what is Chihiro's new name given to her by the witch Yubaba?",
-    "answer": "Sen",
+    "question": "What is the name of Shinchan`s dog?",
+    "answer": "Shiro",
     "latitude": 30.3576384,
     "longitude": 76.3678403,
     "radiusMeters": 20,
@@ -677,15 +677,15 @@
       "path": "/models/common/monster_energy_drink.glb",
       "scale": 1
     },
-    "hint": "Ye konsa rasta hai"
+    "hint": "Naam me hai technique, dhoondho uska gate"
   },
   {
     "id": "target_41",
-    "location": "STP Store Room 2",
+    "location": "SkyWalk Starting point",
     "question": "I am the only internal organ in the human body that can fully regenerate itself. What am I?",
     "answer": "Liver",
-    "latitude": 30.3568491,
-    "longitude": 76.3598919,
+    "latitude": 30.3553628,
+    "longitude": 76.3714106,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -694,11 +694,11 @@
       "path": "/models/common/monster_energy_drink.glb",
       "scale": 1
     },
-    "hint": "Clouds you can smell"
+    "hint": "skateboarders ke adde ki shuruaat"
   },
   {
     "id": "target_42",
-    "location": "Nirvana (near kravings)",
+    "location": "Kravings",
     "question": "Which word in the dictionary is always spelled incorrectly?",
     "answer": "Incorrectly",
     "latitude": 30.3537018,
@@ -716,15 +716,15 @@
   {
     "id": "target_43",
     "location": "FRF",
-    "question": "In which city is Rashtrapati Bhavan located ; also the city where power and pollution compete for first place?",
-    "answer": "New Delhi",
+    "question": "What is the name of the fictional newspaper Peter Parker works for?",
+    "answer": "Daily Bugle",
     "latitude": 30.3550979,
     "longitude": 76.3590532,
     "radiusMeters": 20,
     "rarity": "rare",
     "points": 500,
     "model": {
-      "name": "The Legend Trophy",
+      "name": "Virat Kohli",
       "path": "/models/rare/virat_kohli.glb",
       "scale": 1.2
     },
@@ -733,8 +733,8 @@
   {
     "id": "target_44",
     "location": "G Block Canteen",
-    "question": "The person who makes it has no need for it. The person who buys it doesn’t use it. The person who DOES use it can neither see nor feel it.",
-    "answer": "Coffin",
+    "question": "What was the title of first ever video on Youtube?",
+    "answer": "Me at the zoo",
     "latitude": 30.352849,
     "longitude": 76.3690341,
     "radiusMeters": 20,
@@ -762,15 +762,15 @@
       "path": "/models/common/heart_glasses.glb",
       "scale": 1
     },
-    "hint": "Opening ceremony"
+    "hint": "CCS Orientation 2026 starting soon! Reach ASAP"
   },
   {
     "id": "target_46",
     "location": "Parking",
     "question": "Which letter appears most frequently in written English?",
     "answer": "E",
-    "latitude": 30.3520807,
-    "longitude": 76.3688044,
+    "latitude": 30.3529101,
+    "longitude": 76.3724583,
     "radiusMeters": 20,
     "rarity": "common",
     "points": 100,
@@ -784,8 +784,8 @@
   {
     "id": "target_47",
     "location": "Mangla",
-    "question": "What number represents a golden jubilee?",
-    "answer": "50",
+    "question": "Tung Tung Sahur ke hath mein kis game ka bat hota hai?",
+    "answer": "Baseball",
     "latitude": 30.3564003,
     "longitude": 76.3590777,
     "radiusMeters": 20,
@@ -796,7 +796,7 @@
       "path": "/models/uncommon/credit_card_hello_kitty.glb",
       "scale": 1
     },
-    "hint": "Thapar's inhouse club"
+    "hint": "XK-214, XH-315, XQ511 etc sab yahi jata hai "
   },
   {
     "id": "target_48",
@@ -813,14 +813,14 @@
       "path": "/models/common/yellow_rubber_duck.glb",
       "scale": 1
     },
-    "hint": "Junglo ke beech hostel"
+    "hint": "Not everyone gets a W in life. Some are assigned an L."
   },
   {
     "id": "target_49",
     "location": "Hostel Q Nirvana Gate",
-    "question": "SCRAMBLE: YRALRBI ; unscramble to find the place where books live and students sleep.",
-    "answer": "LIBRARY",
-    "latitude": 30.3529197,
+    "question": "Which famous scientist's brain was preserved after his death?",
+    "answer": "Albert Einstein",
+    "latitude": 30.3527664,
     "longitude": 76.3674097,
     "radiusMeters": 20,
     "rarity": "common",
@@ -830,6 +830,6 @@
       "path": "/models/common/shampoo.glb",
       "scale": 1
     },
-    "hint": "The final gate. You're either leaving or arriving. Either way, it feels like a plot twist."
+    "hint": "Na ladkiyon ko hostel mein sukoon, na nirvana mein thikana. Dhoondo dono ke beech ka fasana."
   }
 ]

@@ -9,6 +9,7 @@ import {
 import {
   broadcastPowerUpActivated,
   broadcastSecurityScanStarted,
+  broadcastLeaderboardVisibility,
   emitTeamState,
   connectionCount,
 } from '../services/realtime.js';
@@ -19,7 +20,7 @@ import {
   GlobalPowerUpFlag,
 } from '../services/globalPowerUp.js';
 import { teamService } from '../services/teamService.js';
-import { markLeaderboardDirty } from '../services/leaderboard.js';
+import { markLeaderboardDirty, isLeaderboardVisible, setLeaderboardVisible, getLeaderboardFor } from '../services/leaderboard.js';
 import { checkDatabaseConnections } from '../db/index.js';
 import { getGameClock, startGame, extendGame, endGame, resetGame, GameClockError } from '../services/gameClock.js';
 import { startHotZone, endHotZone, getActiveHotZone, objectsInside } from '../services/hotZone.js';
@@ -67,6 +68,47 @@ adminRouter.get('/status', async (_req: Request, res: Response) => {
   } catch (error) {
     console.error('[adminRouter] Status error:', error);
     res.status(500).json({ success: false, error: 'Could not load status.' });
+  }
+});
+
+// ── Leaderboard visibility ─────────────────────────────────────────────────
+
+/** GET /api/admin/leaderboard-visibility — returns current visibility state. */
+adminRouter.get('/leaderboard-visibility', async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, visible: await isLeaderboardVisible() });
+  } catch (error) {
+    console.error('[adminRouter] Leaderboard visibility get error:', error);
+    res.status(500).json({ success: false, error: 'Could not get leaderboard visibility.' });
+  }
+});
+
+/** POST /api/admin/leaderboard-visibility { visible: boolean } — toggle player-facing leaderboard. */
+adminRouter.post('/leaderboard-visibility', async (req: Request, res: Response) => {
+  const { visible } = req.body;
+  if (typeof visible !== 'boolean') {
+    res.status(400).json({ success: false, error: 'visible must be a boolean.' });
+    return;
+  }
+  try {
+    await setLeaderboardVisible(visible);
+    broadcastLeaderboardVisibility(visible);
+    console.log(`[adminRouter] Leaderboard visibility set to ${visible}`);
+    res.json({ success: true, visible });
+  } catch (error) {
+    console.error('[adminRouter] Leaderboard visibility set error:', error);
+    res.status(500).json({ success: false, error: 'Could not set leaderboard visibility.' });
+  }
+});
+
+/** GET /api/admin/leaderboard — full live standings for the projector screen (requires ADMIN_TOKEN). */
+adminRouter.get('/leaderboard', async (_req: Request, res: Response) => {
+  try {
+    const { snapshot } = await getLeaderboardFor('__projector__');
+    res.json({ success: true, standings: snapshot.top, totalTeams: snapshot.totalTeams });
+  } catch (error) {
+    console.error('[adminRouter] Leaderboard error:', error);
+    res.status(500).json({ success: false, error: 'Could not load leaderboard.' });
   }
 });
 

@@ -60,6 +60,7 @@ export const REDIS_KEYS = {
   LEADERBOARD_LATEST: 'mirage:leaderboard:latest',
   LEADERBOARD_DIRTY: 'mirage:leaderboard:dirty',
   LEADERBOARD_LOCK: 'mirage:leaderboard:lock',
+  LEADERBOARD_VISIBLE: 'mirage:leaderboard:visible',
   SECURITY_SCAN_ACTIVE: 'mirage:security:scan:active',
   SECURITY_SCAN_FINALIZED: (scanId: string) => `mirage:security:scan:${scanId}:finalized`,
   GLOBAL_POWER_UP: 'mirage:powerup:global',

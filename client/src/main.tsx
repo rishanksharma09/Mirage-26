@@ -2,11 +2,18 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { AdminApp } from './admin/AdminApp';
+import { ProjectorLeaderboard } from './admin/ProjectorLeaderboard';
 import './index.css';
 
-// /admin is the organiser panel; everything else is the game.
-const isAdmin = window.location.pathname.replace(/\/+$/, '') === '/admin';
+// /admin/leaderboard  → projector/TV view (no login required)
+// /admin              → organiser panel (needs ADMIN_TOKEN)
+// everything else     → game app
+const path = window.location.pathname.replace(/\/+$/, '');
+const isProjector = path === '/admin/leaderboard';
+const isAdmin = path === '/admin';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>{isAdmin ? <AdminApp /> : <App />}</React.StrictMode>
+  <React.StrictMode>
+    {isProjector ? <ProjectorLeaderboard /> : isAdmin ? <AdminApp /> : <App />}
+  </React.StrictMode>
 );

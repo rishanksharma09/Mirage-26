@@ -200,6 +200,11 @@ export function broadcastPowerUpActivated(powerUp: ActivePowerUp): void {
   io?.emit('powerup:activated', powerUp);
 }
 
+/** Broadcasts leaderboard visibility toggle to all connected clients. */
+export function broadcastLeaderboardVisibility(visible: boolean): void {
+  io?.emit('leaderboard:visibility', { visible });
+}
+
 /** Connected sockets on this process (for health/load monitoring). */
 export function connectionCount(): number {
   return io?.engine.clientsCount ?? 0;

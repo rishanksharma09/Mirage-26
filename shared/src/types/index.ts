@@ -231,6 +231,8 @@ export interface ServerToClientEvents {
   'powerup:activated': (powerUp: ActivePowerUp) => void;
   /** Sent on connect (if one is active) and to everyone when an admin starts a Hot Zone. */
   'hotzone:started': (zone: HotZone) => void;
+  /** Broadcast when an admin changes leaderboard visibility for players. */
+  'leaderboard:visibility': (payload: { visible: boolean }) => void;
   /** Broadcast when a Hot Zone ends (time up, ended by an admin, or replaced). */
   'hotzone:ended': (payload: { id: string }) => void;
 }

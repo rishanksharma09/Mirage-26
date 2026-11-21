@@ -18,6 +18,7 @@ import { PowerUpPanel } from './PowerUpPanel';
 import { TeamsPanel } from './TeamsPanel';
 import { RegistrationsPanel } from './RegistrationsPanel';
 import { TeamDetail } from './TeamDetail';
+import { LeaderboardVisibilityPanel } from './LeaderboardVisibilityPanel';
 import { Button, Message, inputClass } from './ui';
 
 const STATUS_POLL_MS = 5_000;
@@ -43,7 +44,7 @@ export function AdminApp() {
   return <Dashboard onLogout={logout} />;
 }
 
-function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
+export function AdminLogin({ onLogin }: { onLogin: (token: string) => void }) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +197,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <TeamsPanel teams={teams} scanActive={!!scan} onSelect={setSelectedTeamId} />
+
+        <LeaderboardVisibilityPanel onAuthError={onLogout} />
 
         <RegistrationsPanel onChanged={loadTeams} onAuthError={onLogout} />
 

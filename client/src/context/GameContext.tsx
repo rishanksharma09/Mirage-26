@@ -110,6 +110,7 @@ interface GameContextType {
   leaderboard: LeaderboardEntry[];
   myRank: number | null;
   totalTeams: number;
+  leaderboardVisible: boolean;
   securityScan: SecurityScanEvent;
   securityNearby: SecurityNearbyResult;
   submitSecurityAnswer: (answer: string) => Promise<SecurityAnswerOutcome>;
@@ -230,6 +231,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [leaderboardTop, setLeaderboardTop] = useState<LeaderboardEntry[]>([]);
   const [totalTeams, setTotalTeams] = useState(0);
   const [myEntry, setMyEntry] = useState<LeaderboardEntry | null>(null);
+  const [leaderboardVisible, setLeaderboardVisible] = useState(false);
 
   const team = teamState?.team ?? null;
   const teamStateRef = useRef(teamState);
@@ -502,6 +504,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTotalTeams(snapshot.totalTeams);
     });
     socket.on('leaderboard:rank', setMyEntry);
+    socket.on('leaderboard:visibility', ({ visible }) => {
+      setLeaderboardVisible(visible);
+    });
     socket.on('game:state', handleGameClock);
     socket.on('hotzone:started', (zone) => {
       // Re-sent on every reconnect: only announce a zone we didn't know about
@@ -578,6 +583,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (l.top.length) setLeaderboardTop(l.top);
         if (l.totalTeams) setTotalTeams(l.totalTeams);
         if (l.self) setMyEntry(l.self);
+        setLeaderboardVisible(l.visible);
       })
       .catch(() => {});
     fetchGameClock()
@@ -935,6 +941,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             : leaderboardTop,
         myRank: myEntry?.rank ?? null,
         totalTeams,
+        leaderboardVisible,
         securityScan,
         securityNearby,
         submitSecurityAnswer,

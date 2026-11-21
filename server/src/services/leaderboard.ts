@@ -20,6 +20,28 @@ let localDirty = true;
 let localSnapshot: LeaderboardSnapshot | null = null;
 let localRanks = new Map<string, LeaderboardEntry>();
 
+// In-memory fallback for leaderboard visibility when Redis is down
+let visibleFallback = false;
+
+export async function isLeaderboardVisible(): Promise<boolean> {
+  if (isRedisReady()) {
+    try {
+      const val = await redis.get(REDIS_KEYS.LEADERBOARD_VISIBLE);
+      return val === '1';
+    } catch { /* fall through */ }
+  }
+  return visibleFallback;
+}
+
+export async function setLeaderboardVisible(visible: boolean): Promise<void> {
+  visibleFallback = visible;
+  if (isRedisReady()) {
+    try {
+      await redis.set(REDIS_KEYS.LEADERBOARD_VISIBLE, visible ? '1' : '0');
+    } catch { /* ignore */ }
+  }
+}
+
 export async function markLeaderboardDirty(): Promise<void> {
   localDirty = true;
   if (!isRedisReady()) return;

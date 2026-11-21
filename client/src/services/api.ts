@@ -144,8 +144,9 @@ export async function fetchLeaderboard(): Promise<{
   top: LeaderboardEntry[];
   totalTeams: number;
   self: LeaderboardEntry | null;
+  visible: boolean;
 }> {
   const res = await authFetch('/leaderboard');
   const data = await res.json().catch(() => ({}));
-  return { top: data.standings || [], totalTeams: data.totalTeams || 0, self: data.self || null };
+  return { top: data.standings || [], totalTeams: data.totalTeams || 0, self: data.self || null, visible: data.visible ?? false };
 }

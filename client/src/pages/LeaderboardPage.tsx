@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, EyeOff } from 'lucide-react';
 import type { LeaderboardEntry } from '@mirage/shared';
 import { useGame } from '../context/GameContext';
 import { PageTransition } from '../components/ui/shared';
@@ -39,7 +39,35 @@ function Poster({ entry, place, isMe }: { entry: LeaderboardEntry; place: 1 | 2 
 }
 
 export function LeaderboardPage() {
-  const { leaderboard, team, totalTeams } = useGame();
+  const { leaderboard, team, totalTeams, leaderboardVisible } = useGame();
+
+  if (!leaderboardVisible) {
+    return (
+      <PageTransition>
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-6 text-center px-4">
+          <EyeOff className="w-10 h-10 text-mirage-textMuted" />
+          <div className="space-y-2">
+            <h2 className="font-display text-[32px] leading-none uppercase text-mirage-accent">
+              Leaderboard Hidden
+            </h2>
+            <p className="font-type text-[14px] text-mirage-textSecondary leading-relaxed max-w-xs">
+              The organisers haven't revealed the leaderboard yet.
+            </p>
+          </div>
+          <div className="paper p-5 space-y-2 text-center rotate-[0.5deg] max-w-sm">
+            <span className="tape" aria-hidden="true" />
+            <div className="label !tracking-[0.2em] font-bold text-ink-muted">BROADCAST ACTIVE</div>
+            <div className="font-display text-2xl uppercase tracking-wider text-ink">
+              Visit LT to see the leaderboard
+            </div>
+            <p className="font-type text-[13px] text-ink-muted leading-relaxed">
+              Live standings and bounties are streaming on the main projector screen inside the Lecture Theatre (LT).
+            </p>
+          </div>
+        </div>
+      </PageTransition>
+    );
+  }
 
   const top3 = leaderboard.slice(0, 3);
 

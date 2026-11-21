@@ -1,4 +1,4 @@
-import type { ActivePowerUp, GameClock, HotZone, SecurityScanEvent, TeamState } from '@mirage/shared';
+import type { ActivePowerUp, GameClock, HotZone, SecurityScanEvent, TeamState, LeaderboardEntry } from '@mirage/shared';
 import { API_BASE } from '../config';
 
 /**
@@ -174,6 +174,19 @@ export async function endHotZone(): Promise<void> {
 /** Every team back to 0 points, no objects, a fresh starting clue. Teams and players are kept. */
 export async function resetAllProgress(): Promise<{ teamsReset: number }> {
   return adminFetch('/reset-progress', { method: 'POST', body: JSON.stringify({ confirm: 'RESET' }) });
+}
+
+// ── Leaderboard visibility ──────────────────────────────────────────────
+export async function fetchLeaderboardVisibility(): Promise<boolean> {
+  return (await adminFetch<{ visible: boolean }>('/leaderboard-visibility')).visible;
+}
+
+export async function updateLeaderboardVisibility(visible: boolean): Promise<void> {
+  await adminFetch('/leaderboard-visibility', { method: 'POST', body: JSON.stringify({ visible }) });
+}
+
+export async function fetchAdminLeaderboard(): Promise<{ standings: LeaderboardEntry[]; totalTeams: number }> {
+  return adminFetch<{ standings: LeaderboardEntry[]; totalTeams: number }>('/leaderboard');
 }
 
 // ── Registered teams (who may sign in) ─────────────────────────────────
