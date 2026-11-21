@@ -201,16 +201,34 @@ adminRouter.put('/registrations/:teamId', async (req: Request, res: Response) =>
   }
 });
 
-/** DELETE /api/admin/registrations/:teamId — members can no longer sign in. */
+/** DELETE /api/admin/registrations/:teamId — members can no longer sign in and team removed from leaderboard. */
 adminRouter.delete('/registrations/:teamId', async (req: Request, res: Response) => {
   try {
     if (!(await removeRegisteredTeam(teamIdFromRequest(req)))) {
       res.status(404).json({ success: false, error: 'Team not found.' });
       return;
     }
+    await markLeaderboardDirty();
     res.json({ success: true });
   } catch (error) {
     registrationFailure(res, error, 'Could not remove the team.');
+  }
+});
+
+/** DELETE /api/admin/teams/:teamId — permanently delete a game team and update leaderboard. */
+adminRouter.delete('/teams/:teamId', async (req: Request, res: Response) => {
+  const teamId = teamIdFromRequest(req);
+  try {
+    const deleted = await teamService.deleteTeam(teamId);
+    if (!deleted) {
+      res.status(404).json({ success: false, error: 'Team not found.' });
+      return;
+    }
+    await markLeaderboardDirty();
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[adminRouter] Delete team error:', error);
+    res.status(500).json({ success: false, error: 'Could not delete the team.' });
   }
 });
 

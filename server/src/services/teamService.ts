@@ -316,6 +316,33 @@ class TeamService {
     return res.rows.length > 0 ? loadState(pool, res.rows[0]) : null;
   }
 
+  /**
+   * Permanently deletes a team from the game: removes it from `teams` table
+   * (cascading all collections, clues, adjustments, and checkins), and removes any
+   * linked registrations in portal tables.
+   */
+  public async deleteTeam(teamId: string): Promise<boolean> {
+    return withTransaction(async (client) => {
+      const teamRes = await client.query(`SELECT id, name, code FROM teams WHERE id = $1`, [teamId]);
+      const team = teamRes.rows[0];
+
+      const delTeams = await client.query(`DELETE FROM teams WHERE id = $1`, [teamId]);
+
+      if (team) {
+        await client.query(`DELETE FROM portal_user_registrations WHERE team_id = $1`, [teamId]);
+        await client.query(
+          `DELETE FROM portal_team_registrations WHERE id = $1 OR LOWER(team_name) = LOWER($2) OR UPPER(invite_code) = UPPER($3)`,
+          [teamId, team.name, team.code]
+        );
+      } else {
+        await client.query(`DELETE FROM portal_user_registrations WHERE team_id = $1`, [teamId]);
+        await client.query(`DELETE FROM portal_team_registrations WHERE id = $1`, [teamId]);
+      }
+
+      return (delTeams.rowCount ?? 0) > 0 || !!team;
+    });
+  }
+
   /** Compact operational view used by the admin dashboard. */
   public async getAdminTeamStatuses(): Promise<Array<Record<string, unknown>>> {
     const res = await query(
@@ -408,6 +435,13 @@ class TeamService {
               COALESCE(array_agg(c.target_id) FILTER (WHERE c.target_id IS NOT NULL), '{}') AS ids
        FROM teams t
        LEFT JOIN collections c ON c.team_id = t.id
+       WHERE (
+         NOT EXISTS (SELECT 1 FROM portal_team_registrations)
+         OR EXISTS (
+           SELECT 1 FROM portal_team_registrations ptr
+           WHERE ptr.id = t.id OR LOWER(ptr.team_name) = LOWER(t.name) OR UPPER(ptr.invite_code) = UPPER(t.code)
+         )
+       )
        GROUP BY t.id
        ORDER BY t.score DESC, t.score_reached_at ASC NULLS LAST, t.name`
     );

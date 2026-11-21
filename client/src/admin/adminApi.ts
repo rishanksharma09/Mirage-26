@@ -117,6 +117,10 @@ export async function adjustScore(teamId: string, delta: number, reason: string)
   });
 }
 
+export async function deleteGameTeam(teamId: string): Promise<void> {
+  await adminFetch(`/teams/${encodeURIComponent(teamId)}`, { method: 'DELETE' });
+}
+
 export async function startScan(input: StartScanInput): Promise<void> {
   await adminFetch('/security-scan', { method: 'POST', body: JSON.stringify(input) });
 }

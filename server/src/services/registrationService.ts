@@ -200,17 +200,34 @@ export async function saveRegisteredTeam(input: SaveTeamInput): Promise<Register
 }
 
 /**
- * Removes a team's registration so its members can no longer sign in. Game progress
- * (score, objects) of a team that has already played is kept on the leaderboard.
+ * Removes a team's registration and removes the team from the game and leaderboard.
  */
 export async function removeRegisteredTeam(teamId: string): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Fetch team info before deleting so we can also clean up the game team
+    const regRes = await client.query(
+      `SELECT id, team_name, invite_code FROM portal_team_registrations WHERE id = $1`,
+      [teamId]
+    );
+    const reg = regRes.rows[0];
+
     await client.query(`DELETE FROM portal_user_registrations WHERE team_id = $1`, [teamId]);
     const res = await client.query(`DELETE FROM portal_team_registrations WHERE id = $1`, [teamId]);
+
+    // Also delete from game teams table (cascading all collections, clues, adjustments, checkins)
+    if (reg) {
+      await client.query(
+        `DELETE FROM teams WHERE id = $1 OR LOWER(name) = LOWER($2) OR UPPER(code) = UPPER($3)`,
+        [teamId, reg.team_name, reg.invite_code]
+      );
+    } else {
+      await client.query(`DELETE FROM teams WHERE id = $1`, [teamId]);
+    }
+
     await client.query('COMMIT');
-    return (res.rowCount ?? 0) > 0;
+    return (res.rowCount ?? 0) > 0 || !!reg;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;

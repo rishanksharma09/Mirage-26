@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { X, Plus, Minus } from 'lucide-react';
+import { X, Plus, Minus, Trash2 } from 'lucide-react';
 import type { TeamState } from '@mirage/shared';
-import { adjustScore, fetchTeamDetail, ScoreAdjustment } from './adminApi';
+import { adjustScore, deleteGameTeam, fetchTeamDetail, ScoreAdjustment } from './adminApi';
 import { Button, Field, Message, inputClass } from './ui';
 
 interface Props {
@@ -21,6 +21,7 @@ export function TeamDetail({ teamId, onClose, onChanged }: Props) {
   const [delta, setDelta] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -68,6 +69,26 @@ export function TeamDetail({ teamId, onClose, onChanged }: Props) {
   const active = state?.team.clues.filter((c) => c.status === 'active') ?? [];
   const hintFor = (id: string) => state?.clueHints.find((h) => h.targetId === id);
 
+  const handleDelete = async () => {
+    const name = state?.team.name ?? teamId;
+    if (
+      !window.confirm(
+        `Permanently delete "${name}" from the leaderboard and game?\n\nThis cannot be undone. All their collected objects, clues and score will be erased.`
+      )
+    )
+      return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await deleteGameTeam(teamId);
+      onChanged();
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70" onClick={onClose}>
       <aside
@@ -83,9 +104,24 @@ export function TeamDetail({ teamId, onClose, onChanged }: Props) {
               </p>
             )}
           </div>
-          <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {state && (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="!py-1 !px-2.5 text-xs flex items-center gap-1.5"
+                aria-label="Delete team from leaderboard"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deleting ? 'Deleting…' : 'Delete team'}
+              </Button>
+            )}
+            <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg bg-mirage-surfaceAlt border border-mirage-border text-mirage-textMuted hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {loadError && <Message kind="error">{loadError}</Message>}
