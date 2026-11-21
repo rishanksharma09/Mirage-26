@@ -76,7 +76,7 @@ function LoginScreen() {
         </div>
 
         {/* 1. Game day notice + registration */}
-        <div className="paper relative p-5 pt-6 space-y-4 -rotate-1">
+        {/* <div className="paper relative p-5 pt-6 space-y-4 -rotate-1">
           <span className="tape" aria-hidden="true" />
           <div className="flex items-center gap-2">
             <CalendarClock className="w-4 h-4 text-alarm" />
@@ -94,7 +94,7 @@ function LoginScreen() {
               <ExternalLink className="w-4 h-4" />
             </a>
           )}
-        </div>
+        </div> */}
 
         {/* 2. Try the AR camera without an account */}
         <div className="bg-mirage-surface border border-mirage-border p-5 space-y-3">
